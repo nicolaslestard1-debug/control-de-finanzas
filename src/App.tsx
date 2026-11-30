@@ -12,6 +12,7 @@ import { signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuth
 import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
+import { formatTransactionDate, localIsoDate } from './dates';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 const recurringInFlight = new Set<string>();
@@ -791,7 +792,7 @@ export default function App() {
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [customCategoryName, setCustomCategoryName] = useState('');
   const [description, setDescription] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(localIsoDate());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurringMode, setRecurringMode] = useState<'forever' | 'installments'>('forever');
@@ -1687,7 +1688,7 @@ export default function App() {
         amount: diff,
         category: 'Ajuste',
         description: 'Ajuste manual de ahorros',
-        date: new Date().toISOString().split('T')[0],
+        date: localIsoDate(),
         createdAt: serverTimestamp()
       });
       setIsEditingSavings(false);
@@ -1718,7 +1719,7 @@ export default function App() {
         amount: diff,
         category: 'Ajuste',
         description: 'Ajuste manual de ingresos',
-        date: new Date().toISOString().split('T')[0],
+        date: localIsoDate(),
         createdAt: serverTimestamp()
       });
       setIsEditingIncome(false);
@@ -1749,7 +1750,7 @@ export default function App() {
         amount: diff,
         category: 'Ajuste',
         description: 'Ajuste manual de gastos',
-        date: new Date().toISOString().split('T')[0],
+        date: localIsoDate(),
         createdAt: serverTimestamp()
       });
       setIsEditingExpense(false);
@@ -1995,7 +1996,7 @@ export default function App() {
     setImportProgress('Verificando acceso a Google Sheets...');
 
     const formatTo10CharDate = (rawDate: string): string => {
-      if (!rawDate) return new Date().toISOString().split('T')[0];
+      if (!rawDate) return localIsoDate();
       let clean = rawDate.trim();
       
       const yyyymmddRegex = /^\d{4}-\d{2}-\d{2}$/;
@@ -2024,12 +2025,12 @@ export default function App() {
       try {
         const parsed = new Date(clean);
         if (!isNaN(parsed.getTime())) {
-          return parsed.toISOString().split('T')[0];
+          return localIsoDate(parsed);
         }
       } catch (e) {
         console.error("Failed to parse date:", rawDate);
       }
-      return new Date().toISOString().split('T')[0];
+      return localIsoDate();
     };
 
     let token = googleAccessToken;
@@ -3434,7 +3435,7 @@ export default function App() {
                           <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
                             <span>{t.description}</span>
                             <span>•</span>
-                            <span>{new Date(t.date).toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                            <span>{formatTransactionDate(t.date)}</span>
                           </div>
                         </div>
                       </div>
