@@ -13,6 +13,7 @@ import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, order
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
 import { formatTransactionDate, localIsoDate } from './dates';
+import GroupsCard from './GroupsCard';
 import { waitForWrite } from './offline';
 import QuickAddCard from './QuickAddCard';
 import type { QuickItem, QuickType } from './quickEntry';
@@ -3446,6 +3447,16 @@ export default function App() {
               formatCurrency={formatCurrency}
               categoryOptions={recurringCategoryOptions}
               onSave={updateRecurringRule}
+            />
+
+            <GroupsCard
+              user={user}
+              ready={isAuthReady}
+              persistSet={persistSet}
+              persistDelete={persistDelete}
+              formatCurrency={formatCurrency}
+              expenseCategories={recurringCategoryOptions('expense')}
+              showToast={showToast}
             />
           </div>
 
