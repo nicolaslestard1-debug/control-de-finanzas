@@ -13,6 +13,8 @@ import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, order
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
 import { formatTransactionDate, localIsoDate } from './dates';
+import QuickAddCard from './QuickAddCard';
+import type { QuickItem, QuickType } from './quickEntry';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
@@ -1535,6 +1537,33 @@ export default function App() {
     return sortCategories([...(DEFAULT_CATEGORIES[key] || []), ...(customCategories[key] || [])]);
   };
 
+  const saveQuickItems = async (items: QuickItem[], quickDate: string): Promise<boolean> => {
+    if (!user) return false;
+    try {
+      await Promise.all(
+        items.map((item) =>
+          persistSet(`users/${user.uid}/transactions/${crypto.randomUUID()}`, {
+            userId: user.uid,
+            type: item.type,
+            amount: item.amount,
+            category: item.category,
+            description: item.description.trim() || item.category,
+            date: quickDate,
+            createdAt: serverTimestamp()
+          })
+        )
+      );
+      showToast(items.length === 1 ? '¡Listo! Cargué 1 movimiento.' : `¡Listo! Cargué ${items.length} movimientos.`);
+      return true;
+    } catch (error) {
+      console.error('Error saving quick entries', error);
+      showToast('No se pudo cargar. Probá de nuevo.', 'error');
+      return false;
+    }
+  };
+
+  const quickCategoriesFor = (quickType: QuickType) => recurringCategoryOptions(quickType);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !amount || isNaN(Number(amount)) || Number(amount) <= 0) return;
@@ -3028,6 +3057,12 @@ export default function App() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Form Section */}
           <div className="lg:col-span-1">
+            <QuickAddCard
+              categoriesFor={quickCategoriesFor}
+              history={transactions}
+              onSave={saveQuickItems}
+              formatCurrency={formatCurrency}
+            />
             <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
               <h2 className="text-lg font-semibold mb-6">Nueva Transacción</h2>
               
