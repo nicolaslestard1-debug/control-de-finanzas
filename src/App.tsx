@@ -3,7 +3,7 @@ import {
   Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, Trash2, Wallet,
   Calendar, Tag, AlignLeft, X, Download, PiggyBank, BarChart3,
   PieChart as PieChartIcon,   Filter, LogOut, LogIn, Moon, Sun,
-  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin
+  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff
 } from 'lucide-react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import * as XLSX from 'xlsx';
@@ -13,6 +13,7 @@ import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, order
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
 import { formatTransactionDate, localIsoDate } from './dates';
+import { waitForWrite } from './offline';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 const recurringInFlight = new Set<string>();
@@ -800,6 +801,20 @@ export default function App() {
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
   const [confirmEndRuleId, setConfirmEndRuleId] = useState<string | null>(null);
   const [showEndedRules, setShowEndedRules] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [hasPendingWrites, setHasPendingWrites] = useState(false);
+  const txLoadedRef = useRef(false);
+  const [showSyncing, setShowSyncing] = useState(false);
+
+  // Online writes confirm in well under a second; only mention syncing when it takes longer.
+  useEffect(() => {
+    if (!isOnline || !hasPendingWrites) {
+      setShowSyncing(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowSyncing(true), 1200);
+    return () => clearTimeout(timer);
+  }, [isOnline, hasPendingWrites]);
   const [showMPModal, setShowMPModal] = useState(false);
   const [isMPLinked, setIsMPLinked] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -1145,11 +1160,15 @@ export default function App() {
 
     const txPath = `users/${user.uid}/transactions`;
     const q = query(collection(db, txPath));
+    txLoadedRef.current = false;
     
-    const unsubscribeTx = onSnapshot(q, (snapshot) => {
+    const unsubscribeTx = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+      setHasPendingWrites(snapshot.metadata.hasPendingWrites);
+      if (snapshot.docChanges({ includeMetadataChanges: false }).length === 0 && txLoadedRef.current) return;
+      txLoadedRef.current = true;
       const txs: Transaction[] = [];
       snapshot.forEach((doc) => {
-        txs.push({ id: doc.id, ...doc.data() } as Transaction);
+        txs.push({ id: doc.id, ...doc.data({ serverTimestamps: 'estimate' }) } as Transaction);
       });
       
       // Sort in-memory to prevent requiring composite indexes in Firestore
@@ -1215,6 +1234,16 @@ export default function App() {
       unsubscribeSheet();
     };
   }, [user, isAuthReady]);
+
+  useEffect(() => {
+    const update = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
   // Recurring Transactions Processor
   useEffect(() => {
@@ -1291,6 +1320,8 @@ export default function App() {
       const rules = snapshot.docs.map((docSnap) => ({ ...docSnap.data(), id: docSnap.id }) as RecurringRule);
       setRecurringRules(rules);
 
+      // Transactions need the server; the effect re-runs when the connection is back.
+      if (!navigator.onLine) return;
       rules.forEach((rule) => {
         if (dueMonths(rule, new Date()).length === 0) return;
 
@@ -1321,7 +1352,7 @@ export default function App() {
     });
 
     return () => unsubscribe();
-  }, [user, isAuthReady]);
+  }, [user, isAuthReady, isOnline]);
 
   // Update category when type changes
   useEffect(() => {
@@ -1394,11 +1425,8 @@ export default function App() {
       return;
     }
     try {
-      if (mode === 'update') {
-        await updateDoc(doc(db, path), data);
-      } else {
-        await setDoc(doc(db, path), data);
-      }
+      const write = mode === 'update' ? updateDoc(doc(db, path), data) : setDoc(doc(db, path), data);
+      await waitForWrite(write, (error) => handleFirestoreError(error, OperationType.WRITE, path));
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, path);
       throw error;
@@ -1410,7 +1438,7 @@ export default function App() {
       deleteLocal(path);
       return;
     }
-    await deleteDoc(doc(db, path));
+    await waitForWrite(deleteDoc(doc(db, path)), (error) => handleFirestoreError(error, OperationType.DELETE, path));
   };
 
   const removedAutomaticIds = useRef(new Set<string>());
@@ -2738,6 +2766,17 @@ export default function App() {
             )}
           </div>
         </div>
+        {!isOnline ? (
+          <p role="status" className="max-w-7xl mx-auto mt-3 flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+            <WifiOff size={14} className="mt-0.5 shrink-0" />
+            Sin conexión. Lo que cargues queda guardado en este dispositivo y se sube solo cuando vuelva internet.
+          </p>
+        ) : showSyncing ? (
+          <p role="status" className="max-w-7xl mx-auto mt-3 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <RefreshCw size={14} className="animate-spin shrink-0" />
+            Subiendo los cambios que hiciste sin conexión…
+          </p>
+        ) : null}
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-8">
