@@ -3,7 +3,7 @@ import {
   Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, Trash2, Wallet,
   Calendar, Tag, AlignLeft, X, Download, PiggyBank, BarChart3,
   PieChart as PieChartIcon,   Filter, LogOut, LogIn, Moon, Sun,
-  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin
+  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff
 } from 'lucide-react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import * as XLSX from 'xlsx';
@@ -14,7 +14,11 @@ import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, wr
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
 import { formatTransactionDate, localIsoDate } from './dates';
 import GroupsCard from './GroupsCard';
-import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
+import { waitForWrite } from './offline';
+import QuickAddCard from './QuickAddCard';
+import type { QuickItem, QuickType } from './quickEntry';
+import UpcomingPaymentsCard from './UpcomingPaymentsCard';
+import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 const recurringInFlight = new Set<string>();
 
@@ -501,6 +505,18 @@ function RecurringRulesCard({
   const byName = (a: RecurringRule, b: RecurringRule) => (a.description || '').localeCompare(b.description || '');
   const active = rules.filter(isRuleActive).sort(byName);
   const ended = rules.filter((rule) => !isRuleActive(rule)).sort(byName);
+  const ruleGroups = (
+    [
+      { key: 'income', label: 'Ingresos' },
+      { key: 'expense', label: 'Gastos' },
+      { key: 'saving', label: 'Ahorros' },
+    ] as const
+  )
+    .map((group) => {
+      const groupRules = active.filter((rule) => ruleGroupKey(rule.type) === group.key);
+      return { ...group, rules: groupRules, total: groupRules.reduce((sum, rule) => sum + (Number(rule.amount) || 0), 0) };
+    })
+    .filter((group) => group.rules.length > 0);
 
   const amountText = (rule: RecurringRule) => {
     const sign = rule.type === 'income' || rule.type === 'refund' ? '+' : '-';
@@ -513,7 +529,7 @@ function RecurringRulesCard({
       const lastMonth = lastInstallmentMonth(rule);
       return `Cuota ${rule.generatedCount ?? 1} de ${rule.totalCount}${lastMonth ? ` · última en ${formatMonthShort(lastMonth)}` : ''}`;
     }
-    return `Todos los meses · día ${rule.dayOfMonth}`;
+    return `El ${rule.dayOfMonth} de cada mes`;
   };
 
   return (
@@ -535,171 +551,181 @@ function RecurringRulesCard({
           No tenés movimientos automáticos activos. Para crear uno, marcá «Hacer recurrente» al cargar un movimiento.
         </p>
       ) : (
-        <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {active.map((rule) => {
-            const next = nextChargeDate(rule, now);
-            if (editingRuleId === rule.id) {
-              const options = categoryOptions(rule.type);
-              const categories = options.includes(rule.category) ? options : [rule.category, ...options];
-              const generated = rule.generatedCount ?? 1;
-              return (
-                <li key={rule.id} className="py-3 first:pt-0 last:pb-0">
-                  <form
-                    aria-label={`Editar ${rule.description}`}
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      saveEdit(rule);
-                    }}
-                    className="space-y-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/40 p-3"
-                  >
-                    <div>
-                      <label className={labelClass} htmlFor={`edit-desc-${rule.id}`}>Descripción</label>
-                      <input
-                        id={`edit-desc-${rule.id}`}
-                        type="text"
-                        value={edit.description}
-                        onChange={(event) => setEdit({ ...edit, description: event.target.value })}
-                        className={inputClass}
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className={labelClass} htmlFor={`edit-amount-${rule.id}`}>Monto (ARS)</label>
-                        <input
-                          id={`edit-amount-${rule.id}`}
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          inputMode="decimal"
-                          value={edit.amount}
-                          onChange={(event) => setEdit({ ...edit, amount: event.target.value })}
-                          className={inputClass}
-                        />
+        <div className="space-y-5">
+          {ruleGroups.map((group) => (
+            <section key={group.key} aria-label={group.label}>
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{group.label}</h3>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{formatCurrency(group.total)} por mes</span>
+              </div>
+              <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {group.rules.map((rule) => {
+                  const next = nextChargeDate(rule, now);
+                  if (editingRuleId === rule.id) {
+                    const options = categoryOptions(rule.type);
+                    const categories = options.includes(rule.category) ? options : [rule.category, ...options];
+                    const generated = rule.generatedCount ?? 1;
+                    return (
+                      <li key={rule.id} className="py-3 first:pt-0 last:pb-0">
+                        <form
+                          aria-label={`Editar ${rule.description}`}
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            saveEdit(rule);
+                          }}
+                          className="space-y-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/40 p-3"
+                        >
+                          <div>
+                            <label className={labelClass} htmlFor={`edit-desc-${rule.id}`}>Descripción</label>
+                            <input
+                              id={`edit-desc-${rule.id}`}
+                              type="text"
+                              value={edit.description}
+                              onChange={(event) => setEdit({ ...edit, description: event.target.value })}
+                              className={inputClass}
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className={labelClass} htmlFor={`edit-amount-${rule.id}`}>Monto (ARS)</label>
+                              <input
+                                id={`edit-amount-${rule.id}`}
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                inputMode="decimal"
+                                value={edit.amount}
+                                onChange={(event) => setEdit({ ...edit, amount: event.target.value })}
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className={labelClass} htmlFor={`edit-day-${rule.id}`}>Día del mes</label>
+                              <input
+                                id={`edit-day-${rule.id}`}
+                                type="number"
+                                min="1"
+                                max="31"
+                                inputMode="numeric"
+                                value={edit.dayOfMonth}
+                                onChange={(event) => setEdit({ ...edit, dayOfMonth: event.target.value })}
+                                className={inputClass}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className={labelClass} htmlFor={`edit-cat-${rule.id}`}>Categoría</label>
+                            <select
+                              id={`edit-cat-${rule.id}`}
+                              value={edit.category}
+                              onChange={(event) => setEdit({ ...edit, category: event.target.value })}
+                              className={inputClass}
+                            >
+                              {categories.map((option) => (
+                                <option key={option} value={option}>{option}</option>
+                              ))}
+                            </select>
+                          </div>
+                          {hasInstallments(rule) && (
+                            <div>
+                              <label className={labelClass} htmlFor={`edit-total-${rule.id}`}>Cantidad de cuotas</label>
+                              <input
+                                id={`edit-total-${rule.id}`}
+                                type="number"
+                                min={Math.max(2, generated)}
+                                max={MAX_INSTALLMENTS}
+                                inputMode="numeric"
+                                value={edit.totalCount}
+                                onChange={(event) => setEdit({ ...edit, totalCount: event.target.value })}
+                                className={inputClass}
+                              />
+                              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Ya se cargaron {generated}.</p>
+                            </div>
+                          )}
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            Se aplica desde la próxima carga{next ? ` (${formatDayShort(next)})` : ''}. Lo que ya se cargó no cambia.
+                          </p>
+                          {editError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{editError}</p>}
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingRuleId(null)}
+                              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={saving}
+                              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-50"
+                            >
+                              {saving ? 'Guardando…' : 'Guardar'}
+                            </button>
+                          </div>
+                        </form>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={rule.id} className="py-3 first:pt-0 last:pb-0">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{rule.description}</p>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">{rule.category} · {scheduleText(rule)}</p>
+                          {next && <p className="text-xs text-zinc-500 dark:text-zinc-400">Próximo: {formatDayShort(next)}</p>}
+                        </div>
+                        {amountText(rule)}
                       </div>
-                      <div>
-                        <label className={labelClass} htmlFor={`edit-day-${rule.id}`}>Día del mes</label>
-                        <input
-                          id={`edit-day-${rule.id}`}
-                          type="number"
-                          min="1"
-                          max="31"
-                          inputMode="numeric"
-                          value={edit.dayOfMonth}
-                          onChange={(event) => setEdit({ ...edit, dayOfMonth: event.target.value })}
-                          className={inputClass}
-                        />
+                      <div className="mt-2 flex items-center justify-end gap-2">
+                        {confirmEndRuleId === rule.id ? (
+                          <>
+                            <span className="text-xs text-zinc-600 dark:text-zinc-300 mr-auto">¿Dejar de cargarlo? Lo ya cargado queda.</span>
+                            <button
+                              type="button"
+                              onClick={() => onAskEnd(null)}
+                              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
+                            >
+                              No
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onEnd(rule)}
+                              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white"
+                            >
+                              Sí, finalizar
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                          <button
+                            type="button"
+                            onClick={() => startEdit(rule)}
+                            aria-label={`Editar ${rule.description}`}
+                            className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
+                          >
+                            <Edit2 size={12} />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingRuleId(null);
+                              onAskEnd(rule.id);
+                            }}
+                            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
+                          >
+                            Finalizar
+                          </button>
+                          </>
+                        )}
                       </div>
-                    </div>
-                    <div>
-                      <label className={labelClass} htmlFor={`edit-cat-${rule.id}`}>Categoría</label>
-                      <select
-                        id={`edit-cat-${rule.id}`}
-                        value={edit.category}
-                        onChange={(event) => setEdit({ ...edit, category: event.target.value })}
-                        className={inputClass}
-                      >
-                        {categories.map((option) => (
-                          <option key={option} value={option}>{option}</option>
-                        ))}
-                      </select>
-                    </div>
-                    {hasInstallments(rule) && (
-                      <div>
-                        <label className={labelClass} htmlFor={`edit-total-${rule.id}`}>Cantidad de cuotas</label>
-                        <input
-                          id={`edit-total-${rule.id}`}
-                          type="number"
-                          min={Math.max(2, generated)}
-                          max={MAX_INSTALLMENTS}
-                          inputMode="numeric"
-                          value={edit.totalCount}
-                          onChange={(event) => setEdit({ ...edit, totalCount: event.target.value })}
-                          className={inputClass}
-                        />
-                        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Ya se cargaron {generated}.</p>
-                      </div>
-                    )}
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      Se aplica desde la próxima carga{next ? ` (${formatDayShort(next)})` : ''}. Lo que ya se cargó no cambia.
-                    </p>
-                    {editError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{editError}</p>}
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingRuleId(null)}
-                        className="text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={saving}
-                        className="text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-50"
-                      >
-                        {saving ? 'Guardando…' : 'Guardar'}
-                      </button>
-                    </div>
-                  </form>
-                </li>
-              );
-            }
-            return (
-              <li key={rule.id} className="py-3 first:pt-0 last:pb-0">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{rule.description}</p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">{rule.category} · {scheduleText(rule)}</p>
-                    {next && <p className="text-xs text-zinc-500 dark:text-zinc-400">Próximo: {formatDayShort(next)}</p>}
-                  </div>
-                  {amountText(rule)}
-                </div>
-                <div className="mt-2 flex items-center justify-end gap-2">
-                  {confirmEndRuleId === rule.id ? (
-                    <>
-                      <span className="text-xs text-zinc-600 dark:text-zinc-300 mr-auto">¿Dejar de cargarlo? Lo ya cargado queda.</span>
-                      <button
-                        type="button"
-                        onClick={() => onAskEnd(null)}
-                        className="text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
-                      >
-                        No
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEnd(rule)}
-                        className="text-xs font-medium px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white"
-                      >
-                        Sí, finalizar
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                    <button
-                      type="button"
-                      onClick={() => startEdit(rule)}
-                      aria-label={`Editar ${rule.description}`}
-                      className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
-                    >
-                      <Edit2 size={12} />
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingRuleId(null);
-                        onAskEnd(rule.id);
-                      }}
-                      className="text-xs font-medium px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
-                    >
-                      Finalizar
-                    </button>
-                    </>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
 
       {ended.length > 0 && (
@@ -801,6 +827,20 @@ export default function App() {
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
   const [confirmEndRuleId, setConfirmEndRuleId] = useState<string | null>(null);
   const [showEndedRules, setShowEndedRules] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [hasPendingWrites, setHasPendingWrites] = useState(false);
+  const txLoadedRef = useRef(false);
+  const [showSyncing, setShowSyncing] = useState(false);
+
+  // Online writes confirm in well under a second; only mention syncing when it takes longer.
+  useEffect(() => {
+    if (!isOnline || !hasPendingWrites) {
+      setShowSyncing(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowSyncing(true), 1200);
+    return () => clearTimeout(timer);
+  }, [isOnline, hasPendingWrites]);
   const [showMPModal, setShowMPModal] = useState(false);
   const [isMPLinked, setIsMPLinked] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -1146,11 +1186,15 @@ export default function App() {
 
     const txPath = `users/${user.uid}/transactions`;
     const q = query(collection(db, txPath));
+    txLoadedRef.current = false;
     
-    const unsubscribeTx = onSnapshot(q, (snapshot) => {
+    const unsubscribeTx = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+      setHasPendingWrites(snapshot.metadata.hasPendingWrites);
+      if (snapshot.docChanges({ includeMetadataChanges: false }).length === 0 && txLoadedRef.current) return;
+      txLoadedRef.current = true;
       const txs: Transaction[] = [];
       snapshot.forEach((doc) => {
-        txs.push({ id: doc.id, ...doc.data() } as Transaction);
+        txs.push({ id: doc.id, ...doc.data({ serverTimestamps: 'estimate' }) } as Transaction);
       });
       
       // Sort in-memory to prevent requiring composite indexes in Firestore
@@ -1216,6 +1260,16 @@ export default function App() {
       unsubscribeSheet();
     };
   }, [user, isAuthReady]);
+
+  useEffect(() => {
+    const update = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
   // Recurring Transactions Processor
   useEffect(() => {
@@ -1292,6 +1346,8 @@ export default function App() {
       const rules = snapshot.docs.map((docSnap) => ({ ...docSnap.data(), id: docSnap.id }) as RecurringRule);
       setRecurringRules(rules);
 
+      // Transactions need the server; the effect re-runs when the connection is back.
+      if (!navigator.onLine) return;
       rules.forEach((rule) => {
         if (dueMonths(rule, new Date()).length === 0) return;
 
@@ -1322,7 +1378,7 @@ export default function App() {
     });
 
     return () => unsubscribe();
-  }, [user, isAuthReady]);
+  }, [user, isAuthReady, isOnline]);
 
   // Update category when type changes
   useEffect(() => {
@@ -1395,11 +1451,8 @@ export default function App() {
       return;
     }
     try {
-      if (mode === 'update') {
-        await updateDoc(doc(db, path), data);
-      } else {
-        await setDoc(doc(db, path), data);
-      }
+      const write = mode === 'update' ? updateDoc(doc(db, path), data) : setDoc(doc(db, path), data);
+      await waitForWrite(write, (error) => handleFirestoreError(error, OperationType.WRITE, path));
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, path);
       throw error;
@@ -1411,7 +1464,7 @@ export default function App() {
       deleteLocal(path);
       return;
     }
-    await deleteDoc(doc(db, path));
+    await waitForWrite(deleteDoc(doc(db, path)), (error) => handleFirestoreError(error, OperationType.DELETE, path));
   };
 
   const removedAutomaticIds = useRef(new Set<string>());
@@ -1512,6 +1565,33 @@ export default function App() {
     const key = ruleType as TransactionType;
     return sortCategories([...(DEFAULT_CATEGORIES[key] || []), ...(customCategories[key] || [])]);
   };
+
+  const saveQuickItems = async (items: QuickItem[], quickDate: string): Promise<boolean> => {
+    if (!user) return false;
+    try {
+      await Promise.all(
+        items.map((item) =>
+          persistSet(`users/${user.uid}/transactions/${crypto.randomUUID()}`, {
+            userId: user.uid,
+            type: item.type,
+            amount: item.amount,
+            category: item.category,
+            description: item.description.trim() || item.category,
+            date: quickDate,
+            createdAt: serverTimestamp()
+          })
+        )
+      );
+      showToast(items.length === 1 ? '¡Listo! Cargué 1 movimiento.' : `¡Listo! Cargué ${items.length} movimientos.`);
+      return true;
+    } catch (error) {
+      console.error('Error saving quick entries', error);
+      showToast('No se pudo cargar. Probá de nuevo.', 'error');
+      return false;
+    }
+  };
+
+  const quickCategoriesFor = (quickType: QuickType) => recurringCategoryOptions(quickType);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2739,6 +2819,17 @@ export default function App() {
             )}
           </div>
         </div>
+        {!isOnline ? (
+          <p role="status" className="max-w-7xl mx-auto mt-3 flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+            <WifiOff size={14} className="mt-0.5 shrink-0" />
+            Sin conexión. Lo que cargues queda guardado en este dispositivo y se sube solo cuando vuelva internet.
+          </p>
+        ) : showSyncing ? (
+          <p role="status" className="max-w-7xl mx-auto mt-3 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <RefreshCw size={14} className="animate-spin shrink-0" />
+            Subiendo los cambios que hiciste sin conexión…
+          </p>
+        ) : null}
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-8">
@@ -3006,6 +3097,12 @@ export default function App() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Form Section */}
           <div className="lg:col-span-1">
+            <QuickAddCard
+              categoriesFor={quickCategoriesFor}
+              history={transactions}
+              onSave={saveQuickItems}
+              formatCurrency={formatCurrency}
+            />
             <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
               <h2 className="text-lg font-semibold mb-6">Nueva Transacción</h2>
               
@@ -3337,6 +3434,8 @@ export default function App() {
                 </div>
               </form>
             </div>
+
+            <UpcomingPaymentsCard rules={recurringRules} formatCurrency={formatCurrency} />
 
             <RecurringRulesCard
               rules={recurringRules}

@@ -129,6 +129,70 @@ export function lastInstallmentMonth(rule: RecurringRule): string | null {
   return addMonths(rule.lastProcessedMonth, (rule.totalCount as number) - (rule.generatedCount ?? 1));
 }
 
+export type RuleGroupKey = 'income' | 'expense' | 'saving';
+
+export function ruleGroupKey(type: string): RuleGroupKey {
+  if (type === 'income' || type === 'refund') return 'income';
+  if (type === 'saving') return 'saving';
+  return 'expense';
+}
+
+export type UpcomingCharge = {
+  rule: RecurringRule;
+  date: string;
+  installment?: { number: number; total: number };
+};
+
+function nextInstallmentNumber(rule: RecurringRule, date: string): number {
+  const generated = rule.generatedCount ?? 1;
+  const last = typeof rule.lastProcessedMonth === 'string' && MONTH.test(rule.lastProcessedMonth) ? rule.lastProcessedMonth : '';
+  const month = date.slice(0, 7);
+  return generated + (last ? Math.max(1, monthsBetween(last, month)) : 1);
+}
+
+function monthsBetween(from: string, to: string): number {
+  const [fromYear, fromMonth] = from.split('-').map(Number);
+  const [toYear, toMonth] = to.split('-').map(Number);
+  return (toYear - fromYear) * 12 + (toMonth - fromMonth);
+}
+
+function isoToday(now: Date): string {
+  return `${calendarMonth(now)}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+export function upcomingCharges(rules: RecurringRule[], now: Date, days = 30): UpcomingCharge[] {
+  const today = isoToday(now);
+  const limit = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+  const until = isoToday(limit);
+  const charges: UpcomingCharge[] = [];
+  for (const rule of rules) {
+    const date = nextChargeDate(rule, now);
+    if (!date || date < today || date > until) continue;
+    const charge: UpcomingCharge = { rule, date };
+    if (hasInstallments(rule)) {
+      const number = nextInstallmentNumber(rule, date);
+      if (number > (rule.totalCount as number)) continue;
+      charge.installment = { number, total: rule.totalCount as number };
+    }
+    charges.push(charge);
+  }
+  return charges.sort((a, b) => a.date.localeCompare(b.date) || (a.rule.description || '').localeCompare(b.rule.description || ''));
+}
+
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+export function formatUpcomingDay(iso: string, now: Date): string {
+  const match = ISO_DATE.exec(iso);
+  if (!match) return '';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diff = Math.round((date.getTime() - today.getTime()) / 86400000);
+  if (diff === 0) return 'Hoy';
+  if (diff === 1) return 'Mañana';
+  const weekday = WEEKDAYS[date.getDay()];
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${date.getDate()} ${SHORT_MONTHS[date.getMonth()]}`;
+}
+
 export type RuleEdit = {
   description: string;
   amount: string;

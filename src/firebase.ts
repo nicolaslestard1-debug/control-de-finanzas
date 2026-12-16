@@ -7,7 +7,13 @@ import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
 } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
@@ -24,9 +30,22 @@ const app = initializeApp({
   authDomain,
 });
 const config = firebaseConfig as { firestoreDatabaseId?: string };
-export const db = config.firestoreDatabaseId
-  ? getFirestore(app, config.firestoreDatabaseId)
-  : getFirestore(app);
+
+// The on-device cache keeps data readable offline and queues writes until the
+// connection is back. Private browsing or old browsers can't open IndexedDB,
+// so those fall back to the default in-memory cache.
+function createDb(): Firestore {
+  try {
+    const settings = { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) };
+    return config.firestoreDatabaseId
+      ? initializeFirestore(app, settings, config.firestoreDatabaseId)
+      : initializeFirestore(app, settings);
+  } catch {
+    return config.firestoreDatabaseId ? getFirestore(app, config.firestoreDatabaseId) : getFirestore(app);
+  }
+}
+
+export const db = createDb();
 
 function createAuth() {
   try {

@@ -1,0 +1,298 @@
+import { useEffect, useRef, useState } from 'react';
+import { Mic, MicOff, Sparkles, X } from 'lucide-react';
+import { localIsoDate } from './dates';
+import { guessCategory, parseQuickEntry, type KnownTransaction, type QuickItem, type QuickType } from './quickEntry';
+
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function speechRecognition(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as { SpeechRecognition?: SpeechRecognitionCtor; webkitSpeechRecognition?: SpeechRecognitionCtor };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+const TYPE_LABELS: Record<QuickType, string> = {
+  expense: 'Gasto',
+  income: 'Ingreso',
+  refund: 'Reembolso',
+  saving: 'Ahorro',
+};
+
+const inputClass =
+  'px-2.5 py-1.5 text-sm bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100';
+
+export default function QuickAddCard({
+  categoriesFor,
+  history,
+  onSave,
+  formatCurrency,
+}: {
+  categoriesFor: (type: QuickType) => string[];
+  history: KnownTransaction[];
+  onSave: (items: QuickItem[], date: string) => Promise<boolean>;
+  formatCurrency: (value: number) => string;
+}) {
+  const [text, setText] = useState('');
+  const [items, setItems] = useState<QuickItem[] | null>(null);
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [date, setDate] = useState(localIsoDate());
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const Recognition = speechRecognition();
+
+  useEffect(() => () => recognitionRef.current?.stop(), []);
+
+  const review = (source = text) => {
+    const result = parseQuickEntry(source, categoriesFor, history);
+    setItems(result.items);
+    setSkipped(result.skipped);
+  };
+
+  const toggleVoice = () => {
+    if (!Recognition) return;
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    setVoiceError(null);
+    const recognition = new Recognition();
+    recognition.lang = 'es-AR';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    const base = text.trim();
+    let heard = '';
+    recognition.onresult = (event) => {
+      heard = Array.from(event.results)
+        .map((result) => result[0].transcript)
+        .join(' ')
+        .trim();
+      setText(base && heard ? `${base}, ${heard}` : base || heard);
+    };
+    recognition.onerror = (event) => {
+      setVoiceError(
+        event.error === 'not-allowed' || event.error === 'service-not-allowed'
+          ? 'No hay permiso para usar el micrófono. Podés usar el dictado del teclado.'
+          : event.error === 'no-speech'
+            ? 'No escuché nada. Probá de nuevo.'
+            : 'No pude usar el micrófono. Podés usar el dictado del teclado.'
+      );
+    };
+    recognition.onend = () => {
+      setListening(false);
+      recognitionRef.current = null;
+      if (heard) review(base && heard ? `${base}, ${heard}` : base || heard);
+    };
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setListening(true);
+    } catch {
+      setVoiceError('No pude usar el micrófono. Podés usar el dictado del teclado.');
+    }
+  };
+
+  const updateItem = (index: number, patch: Partial<QuickItem>) => {
+    setItems((current) => current && current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+
+  const changeType = (index: number, type: QuickType) => {
+    const item = items?.[index];
+    if (!item) return;
+    updateItem(index, { type, category: guessCategory(item.description, type, categoriesFor(type), history) });
+  };
+
+  const removeItem = (index: number) => {
+    setItems((current) => current && current.filter((_, i) => i !== index));
+  };
+
+  const valid = (items ?? []).filter((item) => item.amount > 0);
+
+  const save = async () => {
+    if (valid.length === 0) return;
+    setSaving(true);
+    const ok = await onSave(valid, date);
+    setSaving(false);
+    if (ok) {
+      setText('');
+      setItems(null);
+      setSkipped([]);
+    }
+  };
+
+  return (
+    <div className="mb-6 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
+      <h2 className="text-lg font-semibold flex items-center gap-2 mb-1">
+        <Sparkles size={18} className="text-zinc-500 dark:text-zinc-400" />
+        Carga rápida
+      </h2>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+        Escribí o dictá varios juntos, por ejemplo «café 2800, uber 3200».
+      </p>
+
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          review();
+        }}
+        className="flex items-stretch gap-2"
+      >
+        <input
+          type="text"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="café 2800, uber 3200"
+          aria-label="Carga rápida"
+          enterKeyHint="done"
+          className="min-w-0 flex-1 px-3 py-2.5 text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100"
+        />
+        {Recognition && (
+          <button
+            type="button"
+            onClick={toggleVoice}
+            aria-label={listening ? 'Dejar de escuchar' : 'Dictar'}
+            aria-pressed={listening}
+            className={`shrink-0 px-3 rounded-xl border transition-colors ${
+              listening
+                ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
+                : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-200'
+            }`}
+          >
+            {listening ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={!text.trim()}
+          className="shrink-0 px-3 rounded-xl text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-40"
+        >
+          Revisar
+        </button>
+      </form>
+      {listening && <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">Escuchando… decí por ejemplo «café 2800 y uber 3200».</p>}
+      {voiceError && <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">{voiceError}</p>}
+      {!Recognition && (
+        <p className="mt-2 text-xs text-zinc-400 dark:text-zinc-500">Para dictar, usá el micrófono del teclado del celular.</p>
+      )}
+
+      {items && (
+        <div className="mt-4 space-y-3">
+          {items.length === 0 ? (
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+              No encontré montos. Escribí cada movimiento con su monto, por ejemplo «café 2800».
+            </p>
+          ) : (
+            <ul className="space-y-2" aria-label="Movimientos a cargar">
+              {items.map((item, index) => {
+                const options = categoriesFor(item.type);
+                const categories = options.includes(item.category) ? options : [item.category, ...options];
+                return (
+                  <li key={index} className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/40 p-2.5 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={item.description}
+                        onChange={(event) => updateItem(index, { description: event.target.value })}
+                        aria-label="Descripción"
+                        className={`${inputClass} min-w-0 flex-1`}
+                      />
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        value={Number.isFinite(item.amount) ? item.amount : ''}
+                        onChange={(event) => updateItem(index, { amount: Number(event.target.value) })}
+                        aria-label="Monto"
+                        className={`${inputClass} w-24 sm:w-28 shrink-0 text-right`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeItem(index)}
+                        aria-label={`Quitar ${item.description}`}
+                        className="shrink-0 p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={item.type}
+                        onChange={(event) => changeType(index, event.target.value as QuickType)}
+                        aria-label="Tipo"
+                        className={`${inputClass} w-28 sm:w-32 shrink-0`}
+                      >
+                        {(Object.keys(TYPE_LABELS) as QuickType[]).map((type) => (
+                          <option key={type} value={type}>{TYPE_LABELS[type]}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={item.category}
+                        onChange={(event) => updateItem(index, { category: event.target.value })}
+                        aria-label="Categoría"
+                        className={`${inputClass} min-w-0 flex-1`}
+                      >
+                        {categories.map((option) => (
+                          <option key={option} value={option}>{option}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {skipped.length > 0 && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              Sin monto, no lo cargo: {skipped.map((entry) => `«${entry}»`).join(', ')}
+            </p>
+          )}
+
+          {items.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                Fecha
+                <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={inputClass} />
+              </label>
+              <div className="ml-auto flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setItems(null);
+                    setSkipped([]);
+                  }}
+                  className="text-sm font-medium px-3 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={save}
+                  disabled={saving || valid.length === 0 || !date}
+                  className="text-sm font-medium px-3 py-2 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-40"
+                >
+                  {saving
+                    ? 'Cargando…'
+                    : `Cargar ${valid.length} · ${formatCurrency(valid.reduce((sum, item) => sum + item.amount, 0))}`}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
