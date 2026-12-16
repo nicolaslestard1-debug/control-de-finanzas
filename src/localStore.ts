@@ -18,6 +18,8 @@ type LocalDB = {
     saving: string[];
   };
   recurring: Record<string, Record<string, unknown>>;
+  groups: Record<string, Record<string, unknown>>;
+  groupExpenses: Record<string, Record<string, unknown>>;
   sheets: Record<string, unknown> | null;
 };
 
@@ -25,6 +27,8 @@ const emptyDb = (): LocalDB => ({
   transactions: {},
   customCategories: { expense: [], income: [], refund: [], saving: [] },
   recurring: {},
+  groups: {},
+  groupExpenses: {},
   sheets: null,
 });
 
@@ -129,6 +133,11 @@ export function writeLocal(path: string, data: Record<string, unknown>, mode: 's
     db.recurring[parts[3]] = mode === 'update'
       ? { ...db.recurring[parts[3]], ...payload, id: parts[3] }
       : { ...payload, id: parts[3] };
+  } else if ((parts[2] === 'groups' || parts[2] === 'groupExpenses') && parts[3]) {
+    const table = db[parts[2]];
+    table[parts[3]] = mode === 'update'
+      ? { ...table[parts[3]], ...payload, id: parts[3] }
+      : { ...payload, id: parts[3] };
   } else if (parts[2] === 'settings') {
     db.sheets = mode === 'update' ? { ...(db.sheets || {}), ...payload } : payload;
   }
@@ -143,6 +152,8 @@ export function deleteLocal(path: string): void {
     delete db.transactions[parts[3]];
   } else if (parts[2] === 'recurringTransactions' && parts[3]) {
     delete db.recurring[parts[3]];
+  } else if ((parts[2] === 'groups' || parts[2] === 'groupExpenses') && parts[3]) {
+    delete db[parts[2]][parts[3]];
   } else if (parts[2] === 'settings') {
     db.sheets = null;
   }

@@ -13,6 +13,7 @@ import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, order
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
 import { formatTransactionDate, localIsoDate } from './dates';
+import GroupsCard from './GroupsCard';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 const recurringInFlight = new Set<string>();
@@ -3347,6 +3348,16 @@ export default function App() {
               formatCurrency={formatCurrency}
               categoryOptions={recurringCategoryOptions}
               onSave={updateRecurringRule}
+            />
+
+            <GroupsCard
+              user={user}
+              ready={isAuthReady}
+              persistSet={persistSet}
+              persistDelete={persistDelete}
+              formatCurrency={formatCurrency}
+              expenseCategories={recurringCategoryOptions('expense')}
+              showToast={showToast}
             />
           </div>
 
