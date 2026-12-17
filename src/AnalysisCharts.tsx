@@ -1,0 +1,85 @@
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+
+// The two charts of the Análisis tab. They live in their own file so the
+// charting library is only downloaded when that tab is opened.
+
+type FormatValue = (value: number, categoryName?: string) => string;
+
+const tooltipStyle = (isDarkMode: boolean) => ({
+  contentStyle: {
+    borderRadius: '12px',
+    border: 'none',
+    boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
+    backgroundColor: isDarkMode ? '#18181b' : '#ffffff',
+    color: isDarkMode ? '#f4f4f5' : '#18181b',
+  },
+  itemStyle: { color: isDarkMode ? '#f4f4f5' : '#18181b' },
+  labelStyle: { color: isDarkMode ? '#a1a1aa' : '#71717a' },
+});
+
+export function OverviewBarChart({
+  data,
+  isDarkMode,
+  compactNumber,
+  formatDisplayValue,
+}: {
+  data: { name: string; valor: number; fill: string }[];
+  isDarkMode: boolean;
+  compactNumber: Intl.NumberFormat;
+  formatDisplayValue: FormatValue;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={data} margin={{ top: 20, right: 8, left: 0, bottom: 5 }}>
+        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? '#3f3f46' : '#e4e4e7'} />
+        <XAxis dataKey="name" interval={0} axisLine={false} tickLine={false} tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }} />
+        <YAxis axisLine={false} tickLine={false} tickFormatter={(value) => `$${compactNumber.format(value)}`} width={56} tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }} />
+        <Tooltip
+          formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
+          cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
+          {...tooltipStyle(isDarkMode)}
+        />
+        <Bar dataKey="valor" radius={[6, 6, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function DistributionBarChart({
+  data,
+  colors,
+  isDarkMode,
+  formatDisplayValue,
+}: {
+  data: { name: string; value: number }[];
+  colors: string[];
+  isDarkMode: boolean;
+  formatDisplayValue: FormatValue;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart layout="vertical" data={data.slice(0, 10)} margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
+        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={isDarkMode ? '#3f3f46' : '#e4e4e7'} />
+        <XAxis type="number" hide />
+        <YAxis
+          dataKey="name"
+          type="category"
+          axisLine={false}
+          tickLine={false}
+          tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }}
+          width={100}
+        />
+        <Tooltip
+          formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
+          cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
+          {...tooltipStyle(isDarkMode)}
+        />
+        <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+          {data.map((_entry, index) => (
+            <Cell key={`cell-${index}`} fill={colors[index % colors.length]} />
+          ))}
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
