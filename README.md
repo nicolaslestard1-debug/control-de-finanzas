@@ -16,7 +16,8 @@ Entrá con Google. En el celular, abrí el mismo link y agregala a la pantalla d
 - **Grupos** para dividir gastos con otras personas (balances y saldar deudas)
 - Balance, gráficos y análisis del período, con filtro de fechas
 - **Funciona sin internet**: lo que cargues se guarda en el aparato y se sincroniza al volver la conexión
-- Exporta a CSV o Excel
+- Exporta a CSV o Excel, y baja una **copia de seguridad** de todo en un archivo (menú de descarga del encabezado)
+- Deshacer al borrar un movimiento
 - Puede vincular Mercado Pago y sincronizar con Google Sheets
 - Modo claro y oscuro
 
@@ -54,6 +55,14 @@ npm run dev
 ```
 
 Abrí la URL que muestre la terminal (por ejemplo `http://localhost:3000`).
+
+### Pruebas
+
+```bash
+npm test
+```
+
+Revisa automáticamente las reglas de fechas, gastos fijos, cuotas, grupos, carga rápida, filtro de período y copia de seguridad.
 
 ### Variables de entorno
 
