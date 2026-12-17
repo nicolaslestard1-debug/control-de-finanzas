@@ -3,7 +3,7 @@ import {
   Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, Trash2, Wallet,
   Calendar, Tag, AlignLeft, X, Download, PiggyBank, BarChart3,
   PieChart as PieChartIcon,   Filter, LogOut, LogIn, Moon, Sun,
-  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff
+  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff, House, ReceiptText, Repeat, Users, ChevronRight, type LucideIcon
 } from 'lucide-react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import * as XLSX from 'xlsx';
@@ -21,6 +21,20 @@ import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 const recurringInFlight = new Set<string>();
+
+type AppTab = 'home' | 'history' | 'fixed' | 'groups' | 'analysis';
+
+const APP_TABS: { id: AppTab; label: string; icon: LucideIcon }[] = [
+  { id: 'home', label: 'Inicio', icon: House },
+  { id: 'history', label: 'Historial', icon: ReceiptText },
+  { id: 'fixed', label: 'Fijos', icon: Repeat },
+  { id: 'groups', label: 'Grupos', icon: Users },
+  { id: 'analysis', label: 'Análisis', icon: PieChartIcon },
+];
+
+const TABS_WITH_PERIOD: AppTab[] = ['home', 'history', 'analysis'];
+
+const compactNumber = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 });
 
 const FinancialAnalysis = ({ transactions, balance, periodLabel, expandedBox }: { transactions: Transaction[], balance: number, periodLabel: string, expandedBox: TransactionType | 'balance' | null }) => {
   const [expenseMetric, setExpenseMetric] = useState<'amount' | 'count'>('amount');
@@ -103,7 +117,7 @@ const FinancialAnalysis = ({ transactions, balance, periodLabel, expandedBox }: 
   };
 
   return (
-    <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6 mt-8">
+    <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-6">
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-2">
           <BarChart3 size={20} className="text-violet-500 dark:text-violet-400" />
@@ -533,7 +547,7 @@ function RecurringRulesCard({
   };
 
   return (
-    <div className="mt-6 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
+    <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-6">
       <div className="flex items-center justify-between gap-2 mb-4">
         <h2 className="text-lg font-semibold flex items-center gap-2">
           <RefreshCcw size={18} className="text-zinc-500 dark:text-zinc-400" />
@@ -821,6 +835,8 @@ export default function App() {
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(localIsoDate());
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [isAddOpen, setIsAddOpen] = useState(false);
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurringMode, setRecurringMode] = useState<'forever' | 'installments'>('forever');
   const [installmentCount, setInstallmentCount] = useState('6');
@@ -1518,9 +1534,46 @@ export default function App() {
       setCustomCategoryName('');
       setCategory(t.category);
     }
-    
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    setIsAddOpen(true);
   };
+
+  const closeAddSheet = () => {
+    setIsAddOpen(false);
+    if (editingId) {
+      setEditingId(null);
+      setAmount('');
+      setDescription('');
+    }
+  };
+
+  const openAddSheet = () => {
+    if (editingId) {
+      setEditingId(null);
+      setAmount('');
+      setDescription('');
+    }
+    setIsAddOpen(true);
+  };
+
+  const goToTab = (tab: AppTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0 });
+  };
+
+  useEffect(() => {
+    if (!isAddOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeAddSheet();
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  });
 
   const parsedInstallments = (() => {
     const value = Number(installmentCount);
@@ -1691,6 +1744,7 @@ export default function App() {
       setIsRecurring(false);
       setRecurringMode('forever');
       setInstallmentCount('6');
+      setIsAddOpen(false);
       if (isCustomCategory) {
         setCategory(finalCategory);
         setIsCustomCategory(false);
@@ -2550,10 +2604,82 @@ export default function App() {
     );
   }
 
+  const renderTransactionRow = (t: Transaction, selectable: boolean) => (
+                    <div key={t.id} className={`p-4 sm:px-6 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors flex items-center justify-between gap-3 group ${selectedTransactionIds.includes(t.id) ? 'bg-zinc-50 dark:bg-zinc-800/30' : ''}`}>
+                      <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
+                        {selectable && (
+                          <input
+                            type="checkbox"
+                            checked={selectedTransactionIds.includes(t.id)}
+                            onChange={() => toggleTransactionSelection(t.id)}
+                            aria-label={`Seleccionar ${t.category}`}
+                            className="w-4 h-4 shrink-0 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
+                          />
+                        )}
+                        <div className={`p-2 sm:p-3 rounded-full flex-shrink-0 ${
+                          t.type === 'income' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400' :
+                          t.type === 'expense' ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' :
+                          t.type === 'saving' ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-600 dark:text-violet-400' :
+                          'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                        }`}>
+                          {t.type === 'income' && <ArrowUpCircle size={20} />}
+                          {t.type === 'expense' && <ArrowDownCircle size={20} />}
+                          {t.type === 'refund' && <RefreshCcw size={20} />}
+                          {t.type === 'saving' && <PiggyBank size={20} />}
+                        </div>
+                        
+                        <div className="min-w-0">
+                          <p className="font-medium text-zinc-900 dark:text-zinc-100 truncate">{t.category}</p>
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 text-sm text-zinc-500 dark:text-zinc-400 mt-0.5 min-w-0">
+                            <span className="truncate">{t.description}</span>
+                            <span className="hidden sm:inline shrink-0">•</span>
+                            <span className="whitespace-nowrap shrink-0">{formatTransactionDate(t.date)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-end sm:flex-row sm:items-center gap-1 sm:gap-4 shrink-0">
+                        <span className={`font-medium whitespace-nowrap ${
+                          t.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' :
+                          t.type === 'expense' ? 'text-red-600 dark:text-red-400' :
+                          t.type === 'saving' ? 'text-violet-600 dark:text-violet-400' :
+                          'text-blue-600 dark:text-blue-400'
+                        }`}>
+                          {(() => {
+                            const isNegative = t.amount < 0;
+                            const absAmount = Math.abs(t.amount);
+                            if (t.type === 'income' || t.type === 'refund') {
+                              return (isNegative ? '-' : '+') + formatCurrency(absAmount);
+                            } else {
+                              // expense or saving
+                              return (isNegative ? '+' : '-') + formatCurrency(absAmount);
+                            }
+                          })()}
+                        </span>
+                        <div className="flex sm:opacity-0 sm:group-hover:opacity-100 transition-all sm:focus-within:opacity-100">
+                          <button
+                            onClick={() => handleEdit(t)}
+                            className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-all"
+                            title="Editar"
+                          >
+                            <Edit2 size={18} />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(t.id)}
+                            className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-all"
+                            title="Eliminar"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans pb-12 transition-colors duration-200">
+    <div className="min-h-screen bg-[#f4f5f7] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans transition-colors duration-200">
       {/* Header */}
-      <header className="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-6 py-4 sticky top-0 z-10 transition-colors duration-200">
+      <header className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200/70 dark:border-zinc-800 px-4 sm:px-6 py-3 lg:pb-0 sticky top-0 z-30 transition-colors duration-200">
         {accessUrls[0] && (
           <p className="max-w-7xl mx-auto mb-3 text-xs text-zinc-500 dark:text-zinc-400">
             En el celular (Safari): abrí {accessUrls[0]} → Compartir → Agregar a inicio
@@ -2561,17 +2687,17 @@ export default function App() {
         )}
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 p-2 rounded-xl">
-              <Wallet size={24} />
+            <div className="bg-gradient-to-br from-emerald-500 to-teal-700 text-white p-2 rounded-2xl shadow-sm">
+              <Wallet size={22} />
             </div>
-            <h1 className="text-xl font-semibold tracking-tight hidden sm:block">Control de Finanzas</h1>
+            <h1 className="text-lg sm:text-xl font-semibold tracking-tight hidden min-[400px]:block">Finanzas</h1>
             {accessUrls[0] && (
               <p className="hidden lg:block text-xs text-zinc-500 truncate max-w-xs">
                 Celular: {accessUrls[0]}
               </p>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3">
             <button
               onClick={() => setIsDarkMode(!isDarkMode)}
               className="p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
@@ -2630,12 +2756,13 @@ export default function App() {
             <div className="relative">
               <button
                 onClick={() => setShowExportDropdown(!showExportDropdown)}
-                className="hidden sm:flex items-center gap-2 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 px-4 py-2 rounded-xl text-sm font-medium transition-colors"
+                className="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 p-2 sm:px-4 sm:py-2 rounded-xl text-sm font-medium transition-colors"
                 title="Exportar datos"
+                aria-label="Exportar datos"
               >
                 <Download size={16} />
-                <span>Exportar</span>
-                <ChevronDown size={14} className={`transition-transform duration-200 ${showExportDropdown ? 'rotate-180' : ''}`} />
+                <span className="hidden sm:inline">Exportar</span>
+                <ChevronDown size={14} className={`hidden sm:block transition-transform duration-200 ${showExportDropdown ? 'rotate-180' : ''}`} />
               </button>
 
               {showExportDropdown && (
@@ -2644,7 +2771,19 @@ export default function App() {
                     className="fixed inset-0 z-10" 
                     onClick={() => setShowExportDropdown(false)}
                   />
-                  <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-lg py-1 z-20 animate-in fade-in zoom-in-95 duration-100">
+                  <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-lg py-1 z-20 animate-in fade-in zoom-in-95 duration-100">
+                    {sheetConfig && (
+                      <a
+                        href={sheetConfig.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setShowExportDropdown(false)}
+                        className="lg:hidden w-full flex items-center gap-2 px-4 py-2 text-sm text-emerald-700 dark:text-emerald-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <ExternalLink size={14} />
+                        <span>Ver planilla</span>
+                      </a>
+                    )}
                     <button
                       onClick={() => {
                         exportToCSV();
@@ -2696,7 +2835,7 @@ export default function App() {
                 </>
               )}
             </div>
-            <div className="flex items-center gap-2 pl-2 sm:pl-4 sm:border-l border-zinc-200 dark:border-zinc-800">
+            <div className="flex items-center gap-1.5 sm:gap-2 pl-1 sm:pl-4 sm:border-l border-zinc-200 dark:border-zinc-800">
               {isLocalUser(user) ? (
                 <button
                   onClick={handleLogin}
@@ -2719,106 +2858,6 @@ export default function App() {
           </div>
         </div>
         
-        {/* Mobile Filter */}
-        <div className="md:hidden mt-4 space-y-3">
-          <PeriodFilter
-            stacked
-            timeFilter={timeFilter}
-            onTimeFilter={setTimeFilter}
-            startDate={startDate}
-            endDate={endDate}
-            onStartDate={setStartDate}
-            onEndDate={setEndDate}
-            rangeInvalid={rangeInvalid}
-            isPinned={isPinned}
-            hasSavedPin={!!pinnedPeriod}
-            savedPinLabel={pinnedPeriod ? formatPeriodLabel('custom', pinnedPeriod.start, pinnedPeriod.end) : ''}
-            onPin={pinPeriod}
-            onUnpin={unpinPeriod}
-            onRestore={restorePinnedPeriod}
-          />
-          {sheetConfig && (
-            <a
-              href={sheetConfig.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center justify-center gap-2 bg-emerald-50 dark:bg-emerald-950/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 px-4 py-2 rounded-xl text-sm font-medium transition-all animate-in fade-in duration-200"
-              title={`Última sincronización: ${sheetConfig.lastSynced}`}
-            >
-              <FileSpreadsheet size={16} />
-              <span>Ver Planilla en Sheets</span>
-              <ExternalLink size={12} />
-            </a>
-          )}
-          <div className="relative">
-            <button
-              onClick={() => setShowExportDropdown(!showExportDropdown)}
-              className="w-full flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 px-4 py-2 rounded-xl text-sm font-medium transition-colors"
-            >
-              <Download size={16} />
-              <span>Exportar datos</span>
-              <ChevronDown size={14} className={`transition-transform duration-200 ${showExportDropdown ? 'rotate-180' : ''}`} />
-            </button>
-
-            {showExportDropdown && (
-              <>
-                <div 
-                  className="fixed inset-0 z-10" 
-                  onClick={() => setShowExportDropdown(false)}
-                />
-                <div className="absolute left-0 right-0 bottom-full mb-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-lg py-1 z-20 animate-in fade-in slide-in-from-bottom-2 duration-100">
-                  <button
-                    onClick={() => {
-                      exportToCSV();
-                      setShowExportDropdown(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                  >
-                    <Download size={16} />
-                    <span>Descargar CSV</span>
-                  </button>
-                  <div className="h-px bg-zinc-200 dark:border-zinc-800 mx-2" />
-                  <button
-                    onClick={() => {
-                      exportToExcel();
-                      setShowExportDropdown(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                  >
-                    <CreditCard size={16} />
-                    <span>Descargar Excel</span>
-                  </button>
-                  <div className="h-px bg-zinc-200 dark:border-zinc-800 mx-2" />
-                  <button
-                    onClick={() => {
-                      if (!sheetConfig) {
-                        setShowSheetsModal(true);
-                      } else {
-                        syncToGoogleSheets();
-                      }
-                      setShowExportDropdown(false);
-                    }}
-                    disabled={isSyncingSheets}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
-                  >
-                    <FileSpreadsheet size={16} className={isSyncingSheets ? "animate-spin text-emerald-500" : "text-emerald-500"} />
-                    <span>{isSyncingSheets ? 'Sincronizando Sheets...' : 'Sincronizar con Google Sheets'}</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setShowSheetsModal(true);
-                      setShowExportDropdown(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                  >
-                    <Settings size={16} className="text-zinc-500" />
-                    <span>Ajustes de Google Sheets</span>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
         {!isOnline ? (
           <p role="status" className="max-w-7xl mx-auto mt-3 flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
             <WifiOff size={14} className="mt-0.5 shrink-0" />
@@ -2830,9 +2869,35 @@ export default function App() {
             Subiendo los cambios que hiciste sin conexión…
           </p>
         ) : null}
+        <nav aria-label="Secciones" className="hidden lg:flex max-w-7xl mx-auto mt-3 items-end justify-between">
+          <div className="flex items-center gap-1">
+            {APP_TABS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => goToTab(id)}
+                aria-current={activeTab === id ? 'page' : undefined}
+                className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
+                  activeTab === id
+                    ? 'border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-400'
+                    : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                }`}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={openAddSheet}
+            className="mb-2 flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition-colors"
+          >
+            <Plus size={16} />
+            Nuevo movimiento
+          </button>
+        </nav>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-32 lg:pb-12 space-y-6">
         {sheetsSyncError && (
           <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 rounded-2xl p-4 flex items-center justify-between gap-3 text-sm text-red-700 dark:text-red-400 animate-in fade-in slide-in-from-top-2 duration-200">
             <div className="flex items-center gap-2">
@@ -2847,23 +2912,51 @@ export default function App() {
             </button>
           </div>
         )}
+        {TABS_WITH_PERIOD.includes(activeTab) && (
+          <div className="md:hidden">
+            <PeriodFilter
+              stacked
+              timeFilter={timeFilter}
+              onTimeFilter={setTimeFilter}
+              startDate={startDate}
+              endDate={endDate}
+              onStartDate={setStartDate}
+              onEndDate={setEndDate}
+              rangeInvalid={rangeInvalid}
+              isPinned={isPinned}
+              hasSavedPin={!!pinnedPeriod}
+              savedPinLabel={pinnedPeriod ? formatPeriodLabel('custom', pinnedPeriod.start, pinnedPeriod.end) : ''}
+              onPin={pinPeriod}
+              onUnpin={unpinPeriod}
+              onRestore={restorePinnedPeriod}
+            />
+          </div>
+        )}
+
+        {activeTab === 'home' && (
+          <>
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div 
-            className={`bg-white dark:bg-zinc-900 rounded-2xl p-6 shadow-sm border transition-all cursor-pointer ${
-              expandedBox === 'balance' ? 'border-zinc-900 dark:border-zinc-100 ring-1 ring-zinc-900 dark:ring-zinc-100' : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
-            }`}
-            onClick={() => setExpandedBox(expandedBox === 'balance' ? null : 'balance')}
+            className="col-span-2 lg:row-span-2 flex flex-col justify-center relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white shadow-lg shadow-emerald-900/10 bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 dark:from-emerald-800 dark:via-emerald-900 dark:to-teal-950"
           >
-            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-1">Disponible</p>
-            <p className={`text-3xl font-light tracking-tight ${balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
+            <div className="pointer-events-none absolute -right-12 -top-12 w-44 h-44 rounded-full bg-white/10" />
+            <div className="pointer-events-none absolute right-10 -bottom-16 w-32 h-32 rounded-full bg-white/5" />
+            <div className="relative flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-emerald-50/90">Disponible</p>
+              <span className="text-xs font-medium bg-white/15 rounded-full px-2.5 py-1 truncate">{activePeriodLabel}</span>
+            </div>
+            <p className="relative mt-2 text-4xl sm:text-[2.6rem] lg:text-5xl font-semibold tracking-tight tabular-nums truncate">
               {formatCurrency(balance)}
+            </p>
+            <p className="relative mt-2 text-xs text-emerald-50/80">
+              {balance < 0 ? 'Gastaste más de lo que entró en este período.' : 'Lo que te queda después de gastos y ahorros.'}
             </p>
           </div>
           
           <div 
-            className={`bg-white dark:bg-zinc-900 rounded-2xl p-6 shadow-sm border transition-all relative group cursor-pointer ${
-              expandedBox === 'saving' ? 'border-violet-500 ring-1 ring-violet-500' : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+            className={`bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] border transition-all min-w-0 relative group cursor-pointer ${
+              expandedBox === 'saving' ? 'border-violet-500 ring-1 ring-violet-500' : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
             }`}
             onClick={(e) => {
               if (isEditingSavings) return;
@@ -2873,7 +2966,7 @@ export default function App() {
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-2">
                 <PiggyBank size={16} className="text-violet-500 dark:text-violet-400" />
-                <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">Ahorros</p>
+                <p className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400">Ahorros</p>
               </div>
               {!isEditingSavings && (
                 <button 
@@ -2883,7 +2976,7 @@ export default function App() {
                     setIsEditingSavings(true);
                     setExpandedBox(null);
                   }}
-                  className="opacity-0 group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
+                  className="sm:opacity-0 sm:group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
                   title="Ajustar ahorros"
                 >
                   <Edit2 size={14} />
@@ -2903,7 +2996,7 @@ export default function App() {
                       if (e.key === 'Escape') setIsEditingSavings(false);
                     }}
                     onBlur={handleSavingsAdjustment}
-                    className="text-2xl font-light tracking-tight text-violet-600 dark:text-violet-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
+                    className="text-lg sm:text-2xl font-semibold tracking-tight text-violet-600 dark:text-violet-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
                   />
                 </div>
                 {exchangeRate > 0 && (
@@ -2913,15 +3006,15 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <p className="text-3xl font-light tracking-tight text-violet-600 dark:text-violet-400">
+              <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-violet-600 dark:text-violet-400">
                 {formatCurrency(totalSaving)}
               </p>
             )}
           </div>
 
           <div 
-            className={`bg-white dark:bg-zinc-900 rounded-2xl p-6 shadow-sm border transition-all relative group cursor-pointer ${
-              expandedBox === 'income' ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+            className={`bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] border transition-all min-w-0 relative group cursor-pointer ${
+              expandedBox === 'income' ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
             }`}
             onClick={() => {
               if (isEditingIncome) return;
@@ -2931,7 +3024,7 @@ export default function App() {
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-2">
                 <ArrowUpCircle size={16} className="text-emerald-500 dark:text-emerald-400" />
-                <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">Ingresos</p>
+                <p className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400">Ingresos</p>
               </div>
               {!isEditingIncome && (
                 <button 
@@ -2941,7 +3034,7 @@ export default function App() {
                     setIsEditingIncome(true);
                     setExpandedBox(null);
                   }}
-                  className="opacity-0 group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
+                  className="sm:opacity-0 sm:group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
                   title="Ajustar ingresos"
                 >
                   <Edit2 size={14} />
@@ -2960,19 +3053,19 @@ export default function App() {
                     if (e.key === 'Escape') setIsEditingIncome(false);
                   }}
                   onBlur={handleIncomeAdjustment}
-                  className="text-2xl font-light tracking-tight text-emerald-600 dark:text-emerald-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
+                  className="text-lg sm:text-2xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
                 />
               </div>
             ) : (
-              <p className="text-3xl font-light tracking-tight text-emerald-600 dark:text-emerald-400">
+              <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-emerald-600 dark:text-emerald-400">
                 {formatCurrency(totalIncome)}
               </p>
             )}
           </div>
 
           <div 
-            className={`bg-white dark:bg-zinc-900 rounded-2xl p-6 shadow-sm border transition-all relative group cursor-pointer ${
-              expandedBox === 'expense' ? 'border-red-500 ring-1 ring-red-500' : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+            className={`bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] border transition-all min-w-0 relative group cursor-pointer ${
+              expandedBox === 'expense' ? 'border-red-500 ring-1 ring-red-500' : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
             }`}
             onClick={() => {
               if (isEditingExpense) return;
@@ -2982,7 +3075,7 @@ export default function App() {
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-2">
                 <ArrowDownCircle size={16} className="text-red-500 dark:text-red-400" />
-                <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">Gastos</p>
+                <p className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400">Gastos</p>
               </div>
               {!isEditingExpense && (
                 <button 
@@ -2992,7 +3085,7 @@ export default function App() {
                     setIsEditingExpense(true);
                     setExpandedBox(null);
                   }}
-                  className="opacity-0 group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
+                  className="sm:opacity-0 sm:group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
                   title="Ajustar gastos"
                 >
                   <Edit2 size={14} />
@@ -3011,27 +3104,27 @@ export default function App() {
                     if (e.key === 'Escape') setIsEditingExpense(false);
                   }}
                   onBlur={handleExpenseAdjustment}
-                  className="text-2xl font-light tracking-tight text-red-600 dark:text-red-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
+                  className="text-lg sm:text-2xl font-semibold tracking-tight text-red-600 dark:text-red-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
                 />
               </div>
             ) : (
-              <p className="text-3xl font-light tracking-tight text-red-600 dark:text-red-400">
+              <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-red-600 dark:text-red-400">
                 {formatCurrency(totalExpense)}
               </p>
             )}
           </div>
 
           <div 
-            className={`bg-white dark:bg-zinc-900 rounded-2xl p-6 shadow-sm border transition-all cursor-pointer ${
-              expandedBox === 'refund' ? 'border-blue-500 ring-1 ring-blue-500' : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+            className={`bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] border transition-all min-w-0 cursor-pointer ${
+              expandedBox === 'refund' ? 'border-blue-500 ring-1 ring-blue-500' : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
             }`}
             onClick={() => setExpandedBox(expandedBox === 'refund' ? null : 'refund')}
           >
             <div className="flex items-center gap-2 mb-1">
               <RefreshCcw size={16} className="text-blue-500 dark:text-blue-400" />
-              <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">Reembolsos</p>
+              <p className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400">Reembolsos</p>
             </div>
-            <p className="text-3xl font-light tracking-tight text-blue-600 dark:text-blue-400">
+            <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-blue-600 dark:text-blue-400">
               {formatCurrency(totalRefund)}
             </p>
           </div>
@@ -3039,7 +3132,7 @@ export default function App() {
 
         {/* Breakdown Section */}
         {expandedBox && expandedBox !== 'balance' && boxBreakdown && (
-          <div className="bg-white dark:bg-zinc-900 rounded-2xl p-6 shadow-sm border border-zinc-200 dark:border-zinc-800 animate-in slide-in-from-top-2 duration-300">
+          <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6 animate-in slide-in-from-top-2 duration-300">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-semibold flex items-center gap-2">
                 Desglose de {
@@ -3094,17 +3187,293 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Form Section */}
-          <div className="lg:col-span-1">
+
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+              <div className="lg:col-span-2">
             <QuickAddCard
               categoriesFor={quickCategoriesFor}
               history={transactions}
               onSave={saveQuickItems}
               formatCurrency={formatCurrency}
             />
-            <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
-              <h2 className="text-lg font-semibold mb-6">Nueva Transacción</h2>
+              </div>
+              <section aria-label="Últimos movimientos" className="lg:col-span-3 bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 overflow-hidden">
+                <div className="px-5 sm:px-6 py-4 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800">
+                  <h2 className="text-lg font-semibold">Últimos movimientos</h2>
+                  {filteredTransactions.length > 0 && (
+                    <button
+                      onClick={() => goToTab('history')}
+                      className="flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      Ver todos
+                      <ChevronRight size={16} />
+                    </button>
+                  )}
+                </div>
+                {filteredTransactions.length === 0 ? (
+                  <div className="px-6 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                    <p className="font-medium text-zinc-900 dark:text-zinc-100 mb-1">Todavía no hay movimientos en este período</p>
+                    <p>Cargá el primero con la carga rápida o el botón +.</p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    {filteredTransactions.slice(0, 6).map((t) => renderTransactionRow(t, false))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </>
+        )}
+
+        {activeTab === 'history' && (
+          <>
+            <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 overflow-hidden">
+              <div className="px-5 sm:px-6 py-4 border-b border-zinc-100 dark:border-zinc-800 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold">Historial</h2>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-2.5 py-1 rounded-full truncate">
+                    {filteredTransactions.length} movimientos · {activePeriodLabel}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                  <div className="flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800/50 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 transition-all duration-200 w-full sm:w-72">
+                    <Search size={16} className="text-zinc-400 dark:text-zinc-500" />
+                    <input
+                      type="text"
+                      placeholder="Buscar por categoría o descripción"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="bg-transparent text-sm text-zinc-700 dark:text-zinc-300 outline-none w-full min-w-0"
+                    />
+                    {searchTerm && (
+                      <button onClick={() => setSearchTerm('')} aria-label="Borrar búsqueda" className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200">
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                  {filteredTransactions.length > 0 && (
+                    <label className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedTransactionIds.length === filteredTransactions.length && filteredTransactions.length > 0}
+                        onChange={toggleAllTransactionsSelection}
+                        className="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
+                      />
+                      Seleccionar todos
+                    </label>
+                  )}
+                  {selectedTransactionIds.length > 0 && (
+                    <button
+                      onClick={handleDeleteSelected}
+                      className="text-sm flex items-center gap-1.5 bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 px-3 py-1.5 rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
+                    >
+                      <Trash2 size={14} />
+                      Eliminar ({selectedTransactionIds.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+              
+              {filteredTransactions.length === 0 ? (
+                <div className="p-12 text-center flex flex-col items-center justify-center text-zinc-500 dark:text-zinc-400">
+                  <div className="bg-zinc-50 dark:bg-zinc-800 p-4 rounded-full mb-4">
+                    <Wallet size={32} className="text-zinc-300 dark:text-zinc-600" />
+                  </div>
+                  <p className="text-lg font-medium text-zinc-900 dark:text-zinc-100 mb-1">No hay transacciones</p>
+                  <p className="text-sm">No se encontraron registros para este período.</p>
+                </div>
+              ) : (
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800 ">
+                  {filteredTransactions.map((t) => renderTransactionRow(t, true))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {activeTab === 'fixed' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <UpcomingPaymentsCard rules={recurringRules} formatCurrency={formatCurrency} />
+
+            <RecurringRulesCard
+              rules={recurringRules}
+              confirmEndRuleId={confirmEndRuleId}
+              onAskEnd={setConfirmEndRuleId}
+              onEnd={endRecurringRule}
+              showEnded={showEndedRules}
+              onToggleEnded={() => setShowEndedRules((current) => !current)}
+              formatCurrency={formatCurrency}
+              categoryOptions={recurringCategoryOptions}
+              onSave={updateRecurringRule}
+            />
+
+          </div>
+        )}
+
+        {activeTab === 'groups' && (
+          <div className="max-w-2xl mx-auto">
+            <GroupsCard
+              user={user}
+              ready={isAuthReady}
+              persistSet={persistSet}
+              persistDelete={persistDelete}
+              formatCurrency={formatCurrency}
+              expenseCategories={recurringCategoryOptions('expense')}
+              showToast={showToast}
+            />
+          </div>
+        )}
+
+        {activeTab === 'analysis' && (
+          <>
+            {filteredTransactions.length === 0 && (
+              <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                <p className="font-medium text-zinc-900 dark:text-zinc-100 mb-1">No hay movimientos para analizar</p>
+                <p>Probá con otro período o cargá algunos movimientos.</p>
+              </div>
+            )}
+        {filteredTransactions.length > 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-6">
+              <div className="flex items-center gap-2 mb-6">
+                <BarChart3 size={20} className="text-zinc-400 dark:text-zinc-500" />
+                <h2 className="text-lg font-semibold">
+                  {expandedBox === 'saving' ? 'Ahorros por Categoría' : 
+                   expandedBox === 'income' ? 'Ingresos por Categoría' : 
+                   expandedBox === 'expense' ? 'Gastos por Categoría' : 
+                   expandedBox === 'refund' ? 'Reembolsos por Categoría' : 'Resumen General'}
+                </h2>
+              </div>
+              <div className="h-[300px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartBarData} margin={{ top: 20, right: 8, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? "#3f3f46" : "#e4e4e7"} />
+                    <XAxis dataKey="name" interval={0} axisLine={false} tickLine={false} tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }} />
+                    <YAxis axisLine={false} tickLine={false} tickFormatter={(value) => `$${compactNumber.format(value)}`} width={56} tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }} />
+                    <Tooltip 
+                      formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
+                      cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
+                      contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', backgroundColor: isDarkMode ? '#18181b' : '#ffffff', color: isDarkMode ? '#f4f4f5' : '#18181b' }}
+                      itemStyle={{ color: isDarkMode ? '#f4f4f5' : '#18181b' }}
+                      labelStyle={{ color: isDarkMode ? '#a1a1aa' : '#71717a' }}
+                    />
+                    <Bar dataKey="valor" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-6">
+              <div className="flex items-center gap-2 mb-6">
+                <PieChartIcon size={20} className="text-zinc-400 dark:text-zinc-500" />
+                <h2 className="text-lg font-semibold">
+                  {expandedBox === 'saving' ? 'Distribución de Ahorros' : 
+                   expandedBox === 'income' ? 'Distribución de Ingresos' : 
+                   expandedBox === 'expense' ? 'Distribución de Gastos' : 
+                   expandedBox === 'refund' ? 'Distribución de Reembolsos' : 'Gastos por Categoría'}
+                </h2>
+              </div>
+              {chartPieData.length > 0 ? (
+                <div className="h-[300px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      layout="vertical"
+                      data={chartPieData.slice(0, 10)}
+                      margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={isDarkMode ? "#3f3f46" : "#e4e4e7"} />
+                      <XAxis type="number" hide />
+                      <YAxis 
+                        dataKey="name" 
+                        type="category" 
+                        axisLine={false} 
+                        tickLine={false} 
+                        tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }}
+                        width={100}
+                      />
+                      <Tooltip 
+                        formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
+                        cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
+                        contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', backgroundColor: isDarkMode ? '#18181b' : '#ffffff', color: isDarkMode ? '#f4f4f5' : '#18181b' }}
+                        itemStyle={{ color: isDarkMode ? '#f4f4f5' : '#18181b' }}
+                        labelStyle={{ color: isDarkMode ? '#a1a1aa' : '#71717a' }}
+                      />
+                      <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+                        {chartPieData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="h-[300px] flex items-center justify-center text-zinc-500 dark:text-zinc-400 text-center">
+                  No hay datos registrados para analizar en esta sección.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {filteredTransactions.length > 0 && (
+          <FinancialAnalysis 
+            transactions={filteredTransactions} 
+            balance={balance} 
+            periodLabel={activePeriodLabel} 
+            expandedBox={expandedBox}
+          />
+        )}
+          </>
+        )}
+      </main>
+
+      <button
+        onClick={openAddSheet}
+        aria-label="Nuevo movimiento"
+        className="lg:hidden fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-900/25 flex items-center justify-center active:scale-95 transition-transform"
+      >
+        <Plus size={28} />
+      </button>
+
+      <nav aria-label="Secciones" className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-zinc-200/70 dark:border-zinc-800 pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-5 max-w-lg mx-auto">
+          {APP_TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => goToTab(id)}
+              aria-current={activeTab === id ? 'page' : undefined}
+              className={`flex flex-col items-center gap-1 pt-2.5 pb-2 text-[11px] font-medium transition-colors ${
+                activeTab === id ? 'text-emerald-700 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'
+              }`}
+            >
+              <span className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors ${activeTab === id ? 'bg-emerald-100 dark:bg-emerald-900/40' : ''}`}>
+                <Icon size={20} />
+              </span>
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {isAddOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4" onClick={closeAddSheet}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingId ? 'Editar movimiento' : 'Nuevo movimiento'}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl shadow-2xl animate-in slide-in-from-bottom-4 duration-200"
+          >
+            <div className="sticky top-0 z-10 bg-white dark:bg-zinc-900 px-5 pt-3 pb-3 border-b border-zinc-100 dark:border-zinc-800">
+              <div className="sm:hidden mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-semibold">{editingId ? 'Editar movimiento' : 'Nuevo movimiento'}</h2>
+                <button onClick={closeAddSheet} aria-label="Cerrar" className="p-2 -mr-2 rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+            <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
               
               <form onSubmit={handleSubmit} className="space-y-5">
                 {/* Type Selector */}
@@ -3413,19 +3782,15 @@ export default function App() {
                 <div className="flex gap-2">
                   <button
                     type="submit"
-                    className="flex-1 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-3 px-4 rounded-xl hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors font-medium mt-2"
+                    className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 text-white py-3 px-4 rounded-xl hover:bg-emerald-700 transition-colors font-semibold mt-2"
                   >
                     {editingId ? <RefreshCw size={18} /> : <Plus size={18} />}
-                    {editingId ? 'Actualizar' : 'Agregar Transacción'}
+                    {editingId ? 'Guardar cambios' : 'Agregar'}
                   </button>
                   {editingId && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingId(null);
-                        setAmount('');
-                        setDescription('');
-                      }}
+                      onClick={closeAddSheet}
                       className="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 py-3 px-4 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium mt-2"
                     >
                       Cancelar
@@ -3434,262 +3799,13 @@ export default function App() {
                 </div>
               </form>
             </div>
-
-            <UpcomingPaymentsCard rules={recurringRules} formatCurrency={formatCurrency} />
-
-            <RecurringRulesCard
-              rules={recurringRules}
-              confirmEndRuleId={confirmEndRuleId}
-              onAskEnd={setConfirmEndRuleId}
-              onEnd={endRecurringRule}
-              showEnded={showEndedRules}
-              onToggleEnded={() => setShowEndedRules((current) => !current)}
-              formatCurrency={formatCurrency}
-              categoryOptions={recurringCategoryOptions}
-              onSave={updateRecurringRule}
-            />
-
-            <GroupsCard
-              user={user}
-              ready={isAuthReady}
-              persistSet={persistSet}
-              persistDelete={persistDelete}
-              formatCurrency={formatCurrency}
-              expenseCategories={recurringCategoryOptions('expense')}
-              showToast={showToast}
-            />
-          </div>
-
-          {/* Transactions List Section */}
-          <div className="lg:col-span-2">
-            <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 overflow-hidden">
-              <div className="px-6 py-5 border-b border-zinc-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  <h2 className="text-lg font-semibold whitespace-nowrap">Historial de Transacciones</h2>
-                  
-                  <div className="flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800/50 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 focus-within:border-violet-500 focus-within:ring-1 focus-within:ring-violet-500 transition-all duration-200 w-full sm:w-64">
-                    <Search size={14} className="text-zinc-400 dark:text-zinc-500" />
-                    <input
-                      type="text"
-                      placeholder="Buscar..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className="bg-transparent text-xs font-medium text-zinc-700 dark:text-zinc-300 outline-none w-full"
-                    />
-                    {searchTerm && (
-                      <button onClick={() => setSearchTerm('')} className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200">
-                        <X size={12} />
-                      </button>
-                    )}
-                  </div>
-
-                  {filteredTransactions.length > 0 && (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={selectedTransactionIds.length === filteredTransactions.length && filteredTransactions.length > 0}
-                        onChange={toggleAllTransactionsSelection}
-                        className="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
-                        title="Seleccionar todas"
-                      />
-                      {selectedTransactionIds.length > 0 && (
-                        <button
-                          onClick={handleDeleteSelected}
-                          className="text-xs flex items-center gap-1 bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 px-2 py-1 rounded-md hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
-                        >
-                          <Trash2 size={14} />
-                          Eliminar ({selectedTransactionIds.length})
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <span className="text-sm text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-3 py-1 rounded-full">
-                  {filteredTransactions.length} registros · {activePeriodLabel}
-                </span>
-              </div>
-              
-              {filteredTransactions.length === 0 ? (
-                <div className="p-12 text-center flex flex-col items-center justify-center text-zinc-500 dark:text-zinc-400">
-                  <div className="bg-zinc-50 dark:bg-zinc-800 p-4 rounded-full mb-4">
-                    <Wallet size={32} className="text-zinc-300 dark:text-zinc-600" />
-                  </div>
-                  <p className="text-lg font-medium text-zinc-900 dark:text-zinc-100 mb-1">No hay transacciones</p>
-                  <p className="text-sm">No se encontraron registros para este período.</p>
-                </div>
-              ) : (
-                <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-[600px] overflow-y-auto">
-                  {filteredTransactions.map((t) => (
-                    <div key={t.id} className={`p-4 sm:px-6 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors flex items-center justify-between gap-3 group ${selectedTransactionIds.includes(t.id) ? 'bg-zinc-50 dark:bg-zinc-800/30' : ''}`}>
-                      <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={selectedTransactionIds.includes(t.id)}
-                          onChange={() => toggleTransactionSelection(t.id)}
-                          className="w-4 h-4 shrink-0 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
-                        />
-                        <div className={`p-2 sm:p-3 rounded-full flex-shrink-0 ${
-                          t.type === 'income' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400' :
-                          t.type === 'expense' ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' :
-                          t.type === 'saving' ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-600 dark:text-violet-400' :
-                          'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                        }`}>
-                          {t.type === 'income' && <ArrowUpCircle size={20} />}
-                          {t.type === 'expense' && <ArrowDownCircle size={20} />}
-                          {t.type === 'refund' && <RefreshCcw size={20} />}
-                          {t.type === 'saving' && <PiggyBank size={20} />}
-                        </div>
-                        
-                        <div className="min-w-0">
-                          <p className="font-medium text-zinc-900 dark:text-zinc-100 truncate">{t.category}</p>
-                          <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 text-sm text-zinc-500 dark:text-zinc-400 mt-0.5 min-w-0">
-                            <span className="truncate">{t.description}</span>
-                            <span className="hidden sm:inline shrink-0">•</span>
-                            <span className="whitespace-nowrap shrink-0">{formatTransactionDate(t.date)}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col items-end sm:flex-row sm:items-center gap-1 sm:gap-4 shrink-0">
-                        <span className={`font-medium whitespace-nowrap ${
-                          t.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' :
-                          t.type === 'expense' ? 'text-red-600 dark:text-red-400' :
-                          t.type === 'saving' ? 'text-violet-600 dark:text-violet-400' :
-                          'text-blue-600 dark:text-blue-400'
-                        }`}>
-                          {(() => {
-                            const isNegative = t.amount < 0;
-                            const absAmount = Math.abs(t.amount);
-                            if (t.type === 'income' || t.type === 'refund') {
-                              return (isNegative ? '-' : '+') + formatCurrency(absAmount);
-                            } else {
-                              // expense or saving
-                              return (isNegative ? '+' : '-') + formatCurrency(absAmount);
-                            }
-                          })()}
-                        </span>
-                        <div className="flex sm:opacity-0 sm:group-hover:opacity-100 transition-all sm:focus-within:opacity-100">
-                          <button
-                            onClick={() => handleEdit(t)}
-                            className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-all"
-                            title="Editar"
-                          >
-                            <Edit2 size={18} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(t.id)}
-                            className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-all"
-                            title="Eliminar"
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
         </div>
-
-        {/* Metrics & Charts Section */}
-        {filteredTransactions.length > 0 && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-8">
-            <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
-              <div className="flex items-center gap-2 mb-6">
-                <BarChart3 size={20} className="text-zinc-400 dark:text-zinc-500" />
-                <h2 className="text-lg font-semibold">
-                  {expandedBox === 'saving' ? 'Ahorros por Categoría' : 
-                   expandedBox === 'income' ? 'Ingresos por Categoría' : 
-                   expandedBox === 'expense' ? 'Gastos por Categoría' : 
-                   expandedBox === 'refund' ? 'Reembolsos por Categoría' : 'Resumen General'}
-                </h2>
-              </div>
-              <div className="h-[300px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartBarData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? "#3f3f46" : "#e4e4e7"} />
-                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a' }} />
-                    <YAxis axisLine={false} tickLine={false} tickFormatter={(value) => `$${value}`} width={80} tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a' }} />
-                    <Tooltip 
-                      formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
-                      cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
-                      contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', backgroundColor: isDarkMode ? '#18181b' : '#ffffff', color: isDarkMode ? '#f4f4f5' : '#18181b' }}
-                      itemStyle={{ color: isDarkMode ? '#f4f4f5' : '#18181b' }}
-                      labelStyle={{ color: isDarkMode ? '#a1a1aa' : '#71717a' }}
-                    />
-                    <Bar dataKey="valor" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
-              <div className="flex items-center gap-2 mb-6">
-                <PieChartIcon size={20} className="text-zinc-400 dark:text-zinc-500" />
-                <h2 className="text-lg font-semibold">
-                  {expandedBox === 'saving' ? 'Distribución de Ahorros' : 
-                   expandedBox === 'income' ? 'Distribución de Ingresos' : 
-                   expandedBox === 'expense' ? 'Distribución de Gastos' : 
-                   expandedBox === 'refund' ? 'Distribución de Reembolsos' : 'Gastos por Categoría'}
-                </h2>
-              </div>
-              {chartPieData.length > 0 ? (
-                <div className="h-[300px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      layout="vertical"
-                      data={chartPieData.slice(0, 10)}
-                      margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={isDarkMode ? "#3f3f46" : "#e4e4e7"} />
-                      <XAxis type="number" hide />
-                      <YAxis 
-                        dataKey="name" 
-                        type="category" 
-                        axisLine={false} 
-                        tickLine={false} 
-                        tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }}
-                        width={100}
-                      />
-                      <Tooltip 
-                        formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
-                        cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
-                        contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', backgroundColor: isDarkMode ? '#18181b' : '#ffffff', color: isDarkMode ? '#f4f4f5' : '#18181b' }}
-                        itemStyle={{ color: isDarkMode ? '#f4f4f5' : '#18181b' }}
-                        labelStyle={{ color: isDarkMode ? '#a1a1aa' : '#71717a' }}
-                      />
-                      <Bar dataKey="value" radius={[0, 4, 4, 0]}>
-                        {chartPieData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              ) : (
-                <div className="h-[300px] flex items-center justify-center text-zinc-500 dark:text-zinc-400 text-center">
-                  No hay datos registrados para analizar en esta sección.
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {filteredTransactions.length > 0 && (
-          <FinancialAnalysis 
-            transactions={filteredTransactions} 
-            balance={balance} 
-            periodLabel={activePeriodLabel} 
-            expandedBox={expandedBox}
-          />
-        )}
-      </main>
+      )}
       
       {showMPModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-2xl p-6 max-w-md w-full shadow-xl border border-zinc-200 dark:border-zinc-800">
+          <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 max-w-md w-full shadow-xl border border-zinc-200 dark:border-zinc-800">
             <div className="flex items-center gap-3 mb-4">
               <MercadoPagoIcon size={32} />
               <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">Vincular Mercado Pago</h3>
@@ -3890,7 +4006,7 @@ export default function App() {
 
       {showDeleteConfirmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-2xl p-6 max-w-md w-full shadow-xl border border-zinc-200 dark:border-zinc-800">
+          <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 max-w-md w-full shadow-xl border border-zinc-200 dark:border-zinc-800">
             <div className="flex items-center gap-3 mb-4">
               <div className="bg-red-100 dark:bg-red-900/30 p-3 rounded-full text-red-600 dark:text-red-400">
                 <Trash2 size={24} />
@@ -3921,7 +4037,7 @@ export default function App() {
       )}
 
       {/* Toast Notification HUD */}
-      <div className="fixed bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-full z-50 flex flex-col gap-3 sm:max-w-sm pointer-events-none">
+      <div className="fixed bottom-[calc(9.5rem+env(safe-area-inset-bottom))] lg:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-full z-[60] flex flex-col gap-3 sm:max-w-sm pointer-events-none">
         {toasts.map(t => (
           <div
             key={t.id}

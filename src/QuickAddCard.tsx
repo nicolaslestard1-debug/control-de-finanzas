@@ -133,7 +133,7 @@ export default function QuickAddCard({
   };
 
   return (
-    <div className="mb-6 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
+    <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6">
       <h2 className="text-lg font-semibold flex items-center gap-2 mb-1">
         <Sparkles size={18} className="text-zinc-500 dark:text-zinc-400" />
         Carga rápida

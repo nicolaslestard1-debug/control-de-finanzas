@@ -26,7 +26,7 @@ type Props = {
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 };
 
-const card = 'mt-6 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6';
+const card = 'bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6';
 const input =
   'w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100';
 const label = 'block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1';
