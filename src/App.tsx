@@ -18,12 +18,13 @@ import { loadGroupsForBackup } from './backupLoad';
 import QuickAddCard from './QuickAddCard';
 import type { QuickItem, QuickType } from './quickEntry';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
+import TopCategoriesCard from './TopCategoriesCard';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 import { FinancialAnalysis } from './FinancialAnalysis';
 import { PeriodFilter } from './PeriodFilter';
 import { RecurringRulesCard } from './RecurringRulesCard';
-import { DEFAULT_CATEGORIES, getGroupedCategory, sortCategories, type Transaction, type TransactionType } from './categories';
+import { DEFAULT_CATEGORIES, getGroupedCategory, sortCategories, topCategories, type Transaction, type TransactionType } from './categories';
 
 const OverviewBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.OverviewBarChart })));
 const DistributionBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.DistributionBarChart })));
@@ -1746,6 +1747,8 @@ export default function App() {
   };
 
   // Chart Data
+  const topExpenseCategories = useMemo(() => topCategories(timeFilteredTransactions, 'expense', 5), [timeFilteredTransactions]);
+
   const chartPieData = useMemo(() => {
     if (!expandedBox || expandedBox === 'balance') {
       // Default: Gastos + Ahorros
@@ -1920,6 +1923,101 @@ export default function App() {
                       </div>
                     </div>
   );
+
+  // Summary cards (Ahorros, Ingresos, Gastos, Reembolsos).
+  const STAT_ACCENTS: Record<TransactionType, { chip: string; ring: string }> = {
+    saving: { chip: 'bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300', ring: 'ring-violet-500/70' },
+    income: { chip: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300', ring: 'ring-emerald-500/70' },
+    expense: { chip: 'bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300', ring: 'ring-rose-500/70' },
+    refund: { chip: 'bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300', ring: 'ring-sky-500/70' },
+  };
+  const statInputClass = 'w-full mt-2.5 px-2 py-0.5 rounded-lg text-lg sm:text-2xl font-semibold tracking-tight tabular-nums text-zinc-900 dark:text-zinc-50 bg-zinc-100 dark:bg-zinc-800 border-none outline-none focus:ring-2 focus:ring-zinc-400';
+  const movementCount = (kind: TransactionType) => {
+    // Same movements the totals use, so selecting a card doesn't change the others.
+    const source = searchTerm ? filteredTransactions : timeFilteredTransactions;
+    const count = source.filter((t) => t.type === kind).length;
+    return count === 1 ? '1 movimiento' : `${count} movimientos`;
+  };
+  // "85% de tus ingresos"; without income in the period it falls back to the count.
+  const shareOfIncome = (kind: TransactionType, value: number) => {
+    if (!(totalIncome > 0)) return movementCount(kind);
+    return `${Math.round((value / totalIncome) * 100)}% de tus ingresos`;
+  };
+  const renderStatCard = ({
+    kind,
+    label,
+    icon: Icon,
+    value,
+    hint,
+    adjust,
+  }: {
+    kind: TransactionType;
+    label: string;
+    icon: LucideIcon;
+    value: number;
+    hint: string;
+    adjust?: { editing: boolean; title: string; start: () => void; input: React.ReactNode };
+  }) => {
+    const selected = expandedBox === kind;
+    const accent = STAT_ACCENTS[kind];
+    const toggle = () => {
+      if (adjust?.editing) return;
+      setExpandedBox(selected ? null : kind);
+    };
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        aria-pressed={selected}
+        aria-label={`${label}: ver detalle por categoría`}
+        onClick={toggle}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggle();
+          }
+        }}
+        className={`group relative min-w-0 rounded-3xl p-4 sm:p-5 bg-white dark:bg-zinc-900 border shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
+          selected
+            ? `border-transparent ring-2 ${accent.ring}`
+            : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${accent.chip}`}>
+              <Icon size={16} />
+            </span>
+            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400 truncate">{label}</p>
+          </div>
+          {adjust && !adjust.editing && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                adjust.start();
+              }}
+              title={adjust.title}
+              aria-label={adjust.title}
+              className="shrink-0 flex items-center gap-1 rounded-lg px-1.5 sm:px-2 py-1 text-xs font-medium text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:text-zinc-200 dark:hover:bg-zinc-800 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
+            >
+              <Edit2 size={13} />
+              <span className="hidden sm:inline">Ajustar</span>
+            </button>
+          )}
+        </div>
+        {adjust?.editing ? (
+          <div onClick={(e) => e.stopPropagation()}>{adjust.input}</div>
+        ) : (
+          <p className="mt-3 text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-zinc-900 dark:text-zinc-50">
+            {formatCurrency(value)}
+          </p>
+        )}
+        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 truncate">{hint}</p>
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[#f4f5f7] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans transition-colors duration-200">
@@ -2190,38 +2288,22 @@ export default function App() {
             </p>
           </div>
           
-          <div 
-            className={`bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] border transition-all min-w-0 relative group cursor-pointer ${
-              expandedBox === 'saving' ? 'border-violet-500 ring-1 ring-violet-500' : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
-            }`}
-            onClick={(e) => {
-              if (isEditingSavings) return;
-              setExpandedBox(expandedBox === 'saving' ? null : 'saving');
-            }}
-          >
-            <div className="flex items-center justify-between mb-1">
-              <div className="flex items-center gap-2">
-                <PiggyBank size={16} className="text-violet-500 dark:text-violet-400" />
-                <p className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400">Ahorros</p>
-              </div>
-              {!isEditingSavings && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSavingsInput(totalSaving.toString());
-                    setIsEditingSavings(true);
-                    setExpandedBox(null);
-                  }}
-                  className="sm:opacity-0 sm:group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
-                  title="Ajustar ahorros"
-                >
-                  <Edit2 size={14} />
-                </button>
-              )}
-            </div>
-            {isEditingSavings ? (
-              <div className="flex flex-col gap-1" onClick={e => e.stopPropagation()}>
-                <div className="flex items-center gap-2">
+          {renderStatCard({
+            kind: 'saving',
+            label: 'Ahorros',
+            icon: PiggyBank,
+            value: totalSaving,
+            hint: shareOfIncome('saving', totalSaving),
+            adjust: {
+              editing: isEditingSavings,
+              title: 'Ajustar ahorros',
+              start: () => {
+                setSavingsInput(totalSaving.toString());
+                setIsEditingSavings(true);
+                setExpandedBox(null);
+              },
+              input: (
+                <div className="flex flex-col gap-1">
                   <input
                     autoFocus
                     type="number"
@@ -2232,53 +2314,33 @@ export default function App() {
                       if (e.key === 'Escape') setIsEditingSavings(false);
                     }}
                     onBlur={handleSavingsAdjustment}
-                    className="text-lg sm:text-2xl font-semibold tracking-tight text-violet-600 dark:text-violet-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
+                    aria-label="Nuevo total de ahorros"
+                    className={statInputClass}
                   />
+                  {exchangeRate > 0 && (
+                    <p className="text-[10px] text-zinc-400 uppercase tracking-wider">
+                      Equiv. USD ({rateType === 'custom' ? 'Propio' : rateType.toUpperCase()}): {(Number(savingsInput) / exchangeRate).toFixed(2)}
+                    </p>
+                  )}
                 </div>
-                {exchangeRate > 0 && (
-                  <p className="text-[10px] text-zinc-400 uppercase tracking-wider">
-                    Equiv. USD ({rateType === 'custom' ? 'Propio' : rateType.toUpperCase()}): {(Number(savingsInput) / exchangeRate).toFixed(2)}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-violet-600 dark:text-violet-400">
-                {formatCurrency(totalSaving)}
-              </p>
-            )}
-          </div>
-
-          <div 
-            className={`bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] border transition-all min-w-0 relative group cursor-pointer ${
-              expandedBox === 'income' ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
-            }`}
-            onClick={() => {
-              if (isEditingIncome) return;
-              setExpandedBox(expandedBox === 'income' ? null : 'income');
-            }}
-          >
-            <div className="flex items-center justify-between mb-1">
-              <div className="flex items-center gap-2">
-                <ArrowUpCircle size={16} className="text-emerald-500 dark:text-emerald-400" />
-                <p className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400">Ingresos</p>
-              </div>
-              {!isEditingIncome && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIncomeInput(totalIncome.toString());
-                    setIsEditingIncome(true);
-                    setExpandedBox(null);
-                  }}
-                  className="sm:opacity-0 sm:group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
-                  title="Ajustar ingresos"
-                >
-                  <Edit2 size={14} />
-                </button>
-              )}
-            </div>
-            {isEditingIncome ? (
-              <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+              ),
+            },
+          })}
+          {renderStatCard({
+            kind: 'income',
+            label: 'Ingresos',
+            icon: ArrowUpCircle,
+            value: totalIncome,
+            hint: movementCount('income'),
+            adjust: {
+              editing: isEditingIncome,
+              title: 'Ajustar ingresos',
+              start: () => {
+                setIncomeInput(totalIncome.toString());
+                setIsEditingIncome(true);
+                setExpandedBox(null);
+              },
+              input: (
                 <input
                   autoFocus
                   type="number"
@@ -2289,47 +2351,27 @@ export default function App() {
                     if (e.key === 'Escape') setIsEditingIncome(false);
                   }}
                   onBlur={handleIncomeAdjustment}
-                  className="text-lg sm:text-2xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
+                  aria-label="Nuevo total de ingresos"
+                  className={statInputClass}
                 />
-              </div>
-            ) : (
-              <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-emerald-600 dark:text-emerald-400">
-                {formatCurrency(totalIncome)}
-              </p>
-            )}
-          </div>
-
-          <div 
-            className={`bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] border transition-all min-w-0 relative group cursor-pointer ${
-              expandedBox === 'expense' ? 'border-red-500 ring-1 ring-red-500' : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
-            }`}
-            onClick={() => {
-              if (isEditingExpense) return;
-              setExpandedBox(expandedBox === 'expense' ? null : 'expense');
-            }}
-          >
-            <div className="flex items-center justify-between mb-1">
-              <div className="flex items-center gap-2">
-                <ArrowDownCircle size={16} className="text-red-500 dark:text-red-400" />
-                <p className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400">Gastos</p>
-              </div>
-              {!isEditingExpense && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setExpenseInput(totalExpense.toString());
-                    setIsEditingExpense(true);
-                    setExpandedBox(null);
-                  }}
-                  className="sm:opacity-0 sm:group-hover:opacity-100 p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded text-zinc-400 transition-all"
-                  title="Ajustar gastos"
-                >
-                  <Edit2 size={14} />
-                </button>
-              )}
-            </div>
-            {isEditingExpense ? (
-              <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+              ),
+            },
+          })}
+          {renderStatCard({
+            kind: 'expense',
+            label: 'Gastos',
+            icon: ArrowDownCircle,
+            value: totalExpense,
+            hint: shareOfIncome('expense', totalExpense),
+            adjust: {
+              editing: isEditingExpense,
+              title: 'Ajustar gastos',
+              start: () => {
+                setExpenseInput(totalExpense.toString());
+                setIsEditingExpense(true);
+                setExpandedBox(null);
+              },
+              input: (
                 <input
                   autoFocus
                   type="number"
@@ -2340,30 +2382,19 @@ export default function App() {
                     if (e.key === 'Escape') setIsEditingExpense(false);
                   }}
                   onBlur={handleExpenseAdjustment}
-                  className="text-lg sm:text-2xl font-semibold tracking-tight text-red-600 dark:text-red-400 bg-zinc-50 dark:bg-zinc-800 border-none outline-none w-full p-0"
+                  aria-label="Nuevo total de gastos"
+                  className={statInputClass}
                 />
-              </div>
-            ) : (
-              <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-red-600 dark:text-red-400">
-                {formatCurrency(totalExpense)}
-              </p>
-            )}
-          </div>
-
-          <div 
-            className={`bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] border transition-all min-w-0 cursor-pointer ${
-              expandedBox === 'refund' ? 'border-blue-500 ring-1 ring-blue-500' : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
-            }`}
-            onClick={() => setExpandedBox(expandedBox === 'refund' ? null : 'refund')}
-          >
-            <div className="flex items-center gap-2 mb-1">
-              <RefreshCcw size={16} className="text-blue-500 dark:text-blue-400" />
-              <p className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400">Reembolsos</p>
-            </div>
-            <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-blue-600 dark:text-blue-400">
-              {formatCurrency(totalRefund)}
-            </p>
-          </div>
+              ),
+            },
+          })}
+          {renderStatCard({
+            kind: 'refund',
+            label: 'Reembolsos',
+            icon: RefreshCcw,
+            value: totalRefund,
+            hint: movementCount('refund'),
+          })}
         </div>
 
         {/* Breakdown Section */}
@@ -2424,16 +2455,15 @@ export default function App() {
         )}
 
 
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
-              <div className="lg:col-span-2">
             <QuickAddCard
               categoriesFor={quickCategoriesFor}
               history={transactions}
               onSave={saveQuickItems}
               formatCurrency={formatCurrency}
             />
-              </div>
-              <section aria-label="Últimos movimientos" className="lg:col-span-3 bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 overflow-hidden">
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+              <section aria-label="Últimos movimientos" className="lg:col-span-2 bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 overflow-hidden">
                 <div className="px-5 sm:px-6 py-4 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800">
                   <h2 className="text-lg font-semibold">Últimos movimientos</h2>
                   {filteredTransactions.length > 0 && (
@@ -2453,10 +2483,20 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                    {filteredTransactions.slice(0, 6).map((t) => renderTransactionRow(t, false))}
+                    {filteredTransactions.slice(0, 8).map((t) => renderTransactionRow(t, false))}
                   </div>
                 )}
               </section>
+              <aside className="hidden lg:flex flex-col gap-6" aria-label="Resumen al costado">
+                <UpcomingPaymentsCard rules={recurringRules} formatCurrency={formatCurrency} />
+                <TopCategoriesCard
+                  items={topExpenseCategories.items}
+                  total={topExpenseCategories.total}
+                  periodLabel={activePeriodLabel}
+                  formatCurrency={formatCurrency}
+                  onSeeAnalysis={() => goToTab('analysis')}
+                />
+              </aside>
             </div>
           </>
         )}

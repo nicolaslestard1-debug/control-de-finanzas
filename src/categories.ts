@@ -52,3 +52,26 @@ export const getGroupedCategory = (category: string, type: TransactionType, desc
   
   return category;
 };
+
+// Biggest categories of one movement type, grouped the same way as the charts.
+export function topCategories(
+  transactions: Pick<Transaction, 'type' | 'category' | 'description' | 'amount'>[],
+  type: TransactionType,
+  limit = 5,
+): { items: { name: string; value: number }[]; total: number } {
+  const grouped = new Map<string, number>();
+  let total = 0;
+  for (const t of transactions) {
+    if (t.type !== type) continue;
+    const amount = Number(t.amount) || 0;
+    if (amount <= 0) continue;
+    const name = getGroupedCategory(t.category, t.type, t.description);
+    grouped.set(name, (grouped.get(name) ?? 0) + amount);
+    total += amount;
+  }
+  const items = [...grouped.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, limit);
+  return { items, total };
+}
