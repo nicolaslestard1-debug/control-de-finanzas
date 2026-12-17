@@ -19,6 +19,7 @@ import QuickAddCard from './QuickAddCard';
 import type { QuickItem, QuickType } from './quickEntry';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import TopCategoriesCard from './TopCategoriesCard';
+import { MovementAvatar } from './MovementAvatar';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 import { FinancialAnalysis } from './FinancialAnalysis';
@@ -1864,17 +1865,7 @@ export default function App() {
                             className="w-4 h-4 shrink-0 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
                           />
                         )}
-                        <div className={`p-2 sm:p-3 rounded-full flex-shrink-0 ${
-                          t.type === 'income' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400' :
-                          t.type === 'expense' ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' :
-                          t.type === 'saving' ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-600 dark:text-violet-400' :
-                          'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                        }`}>
-                          {t.type === 'income' && <ArrowUpCircle size={20} />}
-                          {t.type === 'expense' && <ArrowDownCircle size={20} />}
-                          {t.type === 'refund' && <RefreshCcw size={20} />}
-                          {t.type === 'saving' && <PiggyBank size={20} />}
-                        </div>
+                        <MovementAvatar type={t.type} description={t.description} category={t.category} />
                         
                         <div className="min-w-0">
                           <p className="font-medium text-zinc-900 dark:text-zinc-100 truncate">{t.category}</p>
