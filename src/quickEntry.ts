@@ -52,6 +52,13 @@ function parseAmount(match: RegExpExecArray): number {
   return Math.round((whole + decimals) * multiplier * 100) / 100;
 }
 
+// The iPhone keyboard writes "40 mil" as "40,000" (comma as thousands separator).
+// Turn those into the dotted form the rest of the parser already understands, so the
+// comma is not taken for a separator between two entries. "2,5" (decimal) stays as is.
+export function fixThousandsCommas(text: string): string {
+  return text.replace(/(?<![\d.,])(\d{1,3})((?:,\d{3})+)(?!\d)/g, (_match, head: string, rest: string) => head + rest.replace(/,/g, '.'));
+}
+
 function splitEntries(text: string): string[] {
   return text
     .split(/[\n;]+|,(?!\d{1,2}(?:\s*(?:k|mil|lucas?)\b|\s*$|\s*[,;\n]))/i)
@@ -121,7 +128,7 @@ export function parseQuickEntry(
 ): { items: QuickItem[]; skipped: string[] } {
   const items: QuickItem[] = [];
   const skipped: string[] = [];
-  for (const entry of splitEntries(text)) {
+  for (const entry of splitEntries(fixThousandsCommas(text))) {
     const match = AMOUNT.exec(entry);
     if (!match) {
       skipped.push(entry);
