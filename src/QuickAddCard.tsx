@@ -22,6 +22,13 @@ function speechRecognition(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+// Safari on iPhone/iPad refuses webkitSpeechRecognition in home-screen apps and is unreliable in tabs,
+// while the keyboard's own dictation always works.
+function isAppleMobile(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 const TYPE_LABELS: Record<QuickType, string> = {
   expense: 'Gasto',
   income: 'Ingreso',
@@ -50,19 +57,33 @@ export default function QuickAddCard({
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [browserVoiceBlocked, setBrowserVoiceBlocked] = useState(false);
+  const [showKeyboardHint, setShowKeyboardHint] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const Recognition = speechRecognition();
+  const useKeyboardDictation = !Recognition || browserVoiceBlocked || isAppleMobile();
 
   useEffect(() => () => recognitionRef.current?.stop(), []);
 
   const review = (source = text) => {
+    setShowKeyboardHint(false);
     const result = parseQuickEntry(source, categoriesFor, history);
     setItems(result.items);
     setSkipped(result.skipped);
   };
 
+  const startKeyboardDictation = () => {
+    setVoiceError(null);
+    setShowKeyboardHint(true);
+    inputRef.current?.focus();
+  };
+
   const toggleVoice = () => {
-    if (!Recognition) return;
+    if (useKeyboardDictation || !Recognition) {
+      startKeyboardDictation();
+      return;
+    }
     if (listening) {
       recognitionRef.current?.stop();
       return;
@@ -82,10 +103,14 @@ export default function QuickAddCard({
       setText(base && heard ? `${base}, ${heard}` : base || heard);
     };
     recognition.onerror = (event) => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setBrowserVoiceBlocked(true);
+        setVoiceError(null);
+        setShowKeyboardHint(true);
+        return;
+      }
       setVoiceError(
-        event.error === 'not-allowed' || event.error === 'service-not-allowed'
-          ? 'No hay permiso para usar el micrófono. Podés usar el dictado del teclado.'
-          : event.error === 'no-speech'
+        event.error === 'no-speech'
             ? 'No escuché nada. Probá de nuevo.'
             : 'No pude usar el micrófono. Podés usar el dictado del teclado.'
       );
@@ -150,6 +175,7 @@ export default function QuickAddCard({
         className="flex items-stretch gap-2"
       >
         <input
+          ref={inputRef}
           type="text"
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -158,21 +184,19 @@ export default function QuickAddCard({
           enterKeyHint="done"
           className="min-w-0 flex-1 px-3 py-2.5 text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100"
         />
-        {Recognition && (
-          <button
-            type="button"
-            onClick={toggleVoice}
-            aria-label={listening ? 'Dejar de escuchar' : 'Dictar'}
-            aria-pressed={listening}
-            className={`shrink-0 px-3 rounded-xl border transition-colors ${
-              listening
-                ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
-                : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-200'
-            }`}
-          >
-            {listening ? <MicOff size={18} /> : <Mic size={18} />}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={toggleVoice}
+          aria-label={listening ? 'Dejar de escuchar' : 'Dictar'}
+          aria-pressed={listening}
+          className={`shrink-0 px-3 rounded-xl border transition-colors ${
+            listening
+              ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
+              : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-200'
+          }`}
+        >
+          {listening ? <MicOff size={18} /> : <Mic size={18} />}
+        </button>
         <button
           type="submit"
           disabled={!text.trim()}
@@ -183,8 +207,11 @@ export default function QuickAddCard({
       </form>
       {listening && <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">Escuchando… decí por ejemplo «café 2800 y uber 3200».</p>}
       {voiceError && <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">{voiceError}</p>}
-      {!Recognition && (
-        <p className="mt-2 text-xs text-zinc-400 dark:text-zinc-500">Para dictar, usá el micrófono del teclado del celular.</p>
+      {showKeyboardHint && !listening && (
+        <p role="status" className="mt-2 flex items-start gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
+          <Mic size={14} className="mt-px shrink-0" />
+          <span>Tocá el micrófono del teclado y dictá, por ejemplo «café 2800 y uber 3200». Después tocá Revisar.</span>
+        </p>
       )}
 
       {items && (
