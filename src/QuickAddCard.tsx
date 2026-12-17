@@ -159,20 +159,23 @@ export default function QuickAddCard({
 
   return (
     <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6">
+      <div className="lg:flex lg:items-center lg:gap-8">
+      <div className="lg:w-80 lg:shrink-0">
       <h2 className="text-lg font-semibold flex items-center gap-2 mb-1">
         <Sparkles size={18} className="text-zinc-500 dark:text-zinc-400" />
         Carga rápida
       </h2>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+      <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3 lg:mb-0">
         Escribí o dictá varios juntos, por ejemplo «café 2800, uber 3200».
       </p>
+      </div>
 
       <form
         onSubmit={(event) => {
           event.preventDefault();
           review();
         }}
-        className="flex items-stretch gap-2"
+        className="flex items-stretch gap-2 lg:flex-1"
       >
         <input
           ref={inputRef}
@@ -205,6 +208,7 @@ export default function QuickAddCard({
           Revisar
         </button>
       </form>
+      </div>
       {listening && <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">Escuchando… decí por ejemplo «café 2800 y uber 3200».</p>}
       {voiceError && <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">{voiceError}</p>}
       {showKeyboardHint && !listening && (
@@ -221,13 +225,21 @@ export default function QuickAddCard({
               No encontré montos. Escribí cada movimiento con su monto, por ejemplo «café 2800».
             </p>
           ) : (
+            <>
+            <div aria-hidden="true" className="hidden lg:flex items-center gap-2 px-2.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <span className="flex-1">Descripción</span>
+              <span className="w-32 text-right">Monto</span>
+              <span className="w-36">Tipo</span>
+              <span className="w-56">Categoría</span>
+              <span className="w-8" />
+            </div>
             <ul className="space-y-2" aria-label="Movimientos a cargar">
               {items.map((item, index) => {
                 const options = categoriesFor(item.type);
                 const categories = options.includes(item.category) ? options : [item.category, ...options];
                 return (
-                  <li key={index} className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/40 p-2.5 space-y-2">
-                    <div className="flex items-center gap-2">
+                  <li key={index} className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/40 p-2.5 space-y-2 lg:space-y-0 lg:flex lg:items-center lg:gap-2">
+                    <div className="flex items-center gap-2 lg:contents">
                       <input
                         type="text"
                         value={item.description}
@@ -243,23 +255,23 @@ export default function QuickAddCard({
                         value={Number.isFinite(item.amount) ? item.amount : ''}
                         onChange={(event) => updateItem(index, { amount: Number(event.target.value) })}
                         aria-label="Monto"
-                        className={`${inputClass} w-24 sm:w-28 shrink-0 text-right`}
+                        className={`${inputClass} w-24 sm:w-28 lg:w-32 shrink-0 text-right`}
                       />
                       <button
                         type="button"
                         onClick={() => removeItem(index)}
                         aria-label={`Quitar ${item.description}`}
-                        className="shrink-0 p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg"
+                        className="shrink-0 lg:order-last lg:w-8 flex justify-center p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg"
                       >
                         <X size={16} />
                       </button>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 lg:contents">
                       <select
                         value={item.type}
                         onChange={(event) => changeType(index, event.target.value as QuickType)}
                         aria-label="Tipo"
-                        className={`${inputClass} w-28 sm:w-32 shrink-0`}
+                        className={`${inputClass} w-28 sm:w-32 lg:w-36 shrink-0`}
                       >
                         {(Object.keys(TYPE_LABELS) as QuickType[]).map((type) => (
                           <option key={type} value={type}>{TYPE_LABELS[type]}</option>
@@ -269,7 +281,7 @@ export default function QuickAddCard({
                         value={item.category}
                         onChange={(event) => updateItem(index, { category: event.target.value })}
                         aria-label="Categoría"
-                        className={`${inputClass} min-w-0 flex-1`}
+                        className={`${inputClass} min-w-0 flex-1 lg:flex-none lg:w-56`}
                       >
                         {categories.map((option) => (
                           <option key={option} value={option}>{option}</option>
@@ -280,6 +292,7 @@ export default function QuickAddCard({
                 );
               })}
             </ul>
+            </>
           )}
 
           {skipped.length > 0 && (
