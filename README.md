@@ -18,7 +18,7 @@ Entrá con Google. En el celular, abrí el mismo link y agregala a la pantalla d
 - **Funciona sin internet**: lo que cargues se guarda en el aparato y se sincroniza al volver la conexión
 - Exporta a CSV o Excel, y baja una **copia de seguridad** de todo en un archivo (menú de descarga del encabezado)
 - Deshacer al borrar un movimiento
-- Puede vincular Mercado Pago y sincronizar con Google Sheets
+- Puede sincronizar con Google Sheets
 - Modo claro y oscuro
 
 Cada persona ve **solo sus** datos. Si compartís el link, quien entre usa su propia cuenta de Google.
@@ -38,7 +38,7 @@ Cada persona ve **solo sus** datos. Si compartís el link, quien entre usa su pr
 
 ## Stack
 
-React, Vite, Tailwind, Firebase (Authentication + Firestore) y Vercel. En local puede guardar en un archivo JSON, sin Google. Las funciones de la carpeta `api/` (solo Mercado Pago) corren en Vercel.
+React, Vite, Tailwind, Firebase (Authentication + Firestore) y Vercel. En local puede guardar en un archivo JSON, sin Google.
 
 ---
 
@@ -50,7 +50,6 @@ Hace falta Node.js 22 o más.
 git clone https://github.com/nicolaslestard1-debug/control-de-finanzas.git
 cd control-de-finanzas
 npm install
-cp .env.example .env
 npm run dev
 ```
 
@@ -64,18 +63,7 @@ npm test
 
 Revisa automáticamente las reglas de fechas, gastos fijos, cuotas, grupos, carga rápida, filtro de período y copia de seguridad.
 
-### Variables de entorno
-
-Solo hacen falta si vas a conectar Mercado Pago. En local van en `.env`; en producción, en Vercel (Settings → Environment Variables):
-
-```bash
-APP_URL=http://localhost:3000
-MP_CLIENT_ID=
-MP_CLIENT_SECRET=
-```
-
-- `MP_CLIENT_ID` / `MP_CLIENT_SECRET`: salen de tu aplicación en [Mercado Pago Developers](https://www.mercadopago.com.ar/developers). Allí hay que registrar la dirección de redireccionamiento `https://control-de-finanzas-six.vercel.app/api/auth/mp/callback`.
-- `APP_URL`: opcional en Vercel; si no está, se usa el dominio desde el que se abre la app.
+No hace falta configurar variables de entorno.
 
 Para que el login de Google y el guardado en la nube funcionen en producción, hay que configurar un proyecto de Firebase (Authentication con Google y Firestore) y desplegar, por ejemplo en Vercel.
 

@@ -32,6 +32,9 @@ const ChartFallback = () => (
   <div className="h-full w-full flex items-center justify-center text-sm text-zinc-400 dark:text-zinc-500">Cargando gráfico…</div>
 );
 
+// Mercado Pago linking was removed: delete the access token older versions kept on this device.
+try { localStorage.removeItem('mp_access_token'); } catch { /* storage unavailable */ }
+
 const recurringInFlight = new Set<string>();
 
 type AppTab = 'home' | 'history' | 'fixed' | 'groups' | 'analysis';
@@ -58,16 +61,6 @@ enum OperationType {
   WRITE = 'write',
 }
 
-
-
-const MercadoPagoIcon = ({ size = 16, className = "" }: { size?: number, className?: string }) => (
-  <div 
-    className={`bg-[#009EE3] rounded-full flex items-center justify-center flex-shrink-0 ${className}`} 
-    style={{ width: size, height: size }}
-  >
-    <Handshake size={size * 0.65} color="white" strokeWidth={2.5} />
-  </div>
-);
 
 
 const GOOGLE_LOGIN_FLAG = 'finanzas.googleLogin';
@@ -191,14 +184,6 @@ export default function App() {
     const timer = setTimeout(() => setShowSyncing(true), 1200);
     return () => clearTimeout(timer);
   }, [isOnline, hasPendingWrites]);
-  const [showMPModal, setShowMPModal] = useState(false);
-  const [isMPLinked, setIsMPLinked] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return !!localStorage.getItem('mp_access_token');
-    }
-    return false;
-  });
-  const [isSyncingMP, setIsSyncingMP] = useState(false);
   const [selectedTransactionIds, setSelectedTransactionIds] = useState<string[]>([]);
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [showExportDropdown, setShowExportDropdown] = useState(false);
@@ -280,140 +265,6 @@ export default function App() {
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
     if (idle) idle(warmUp); else setTimeout(warmUp, 3000);
   }, []);
-
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
-      if (event.data?.type === 'OAUTH_AUTH_SUCCESS' && event.data.token) {
-        localStorage.setItem('mp_access_token', event.data.token);
-        setIsMPLinked(true);
-        setShowMPModal(false);
-        handleMPSync(event.data.token);
-      }
-    };
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [user]);
-
-  const handleMPConnect = async () => {
-    try {
-      // Fetch the OAuth URL from our server
-      const response = await fetch('/api/auth/mp/url');
-      if (!response.ok) {
-        throw new Error('Failed to get auth URL');
-      }
-      const { url } = await response.json();
-
-      // Open the OAuth PROVIDER's URL directly in popup
-      const authWindow = window.open(
-        url,
-        'oauth_popup',
-        'width=600,height=700'
-      );
-
-      if (!authWindow) {
-        showToast('Por favor, permite las ventanas emergentes (popups) para vincular tu cuenta.', 'error');
-      }
-    } catch (error) {
-      console.error('OAuth error:', error);
-      showToast('Error al iniciar la vinculación con Mercado Pago.', 'error');
-    }
-  };
-
-  const handleMPDisconnect = () => {
-    localStorage.removeItem('mp_access_token');
-    setIsMPLinked(false);
-    setShowMPModal(false);
-  };
-
-  const handleMPSync = async (token?: string) => {
-    const activeToken = token || localStorage.getItem('mp_access_token');
-    if (!activeToken || !user) return;
-
-    setIsSyncingMP(true);
-    try {
-      const res = await fetch('/api/mp/transactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: activeToken })
-      });
-      
-      if (!res.ok) throw new Error('Failed to fetch MP transactions');
-      
-      const data = await res.json();
-      
-      if (data.results && Array.isArray(data.results)) {
-        let syncedCount = 0;
-        const mpUserId = data.mpUserId;
-        
-        // Process each payment
-        for (const payment of data.results) {
-          // Only process approved payments
-          if (payment.status !== 'approved') continue;
-          
-          const mpId = `mp_${payment.id}`;
-          const amount = payment.transaction_amount;
-          
-          // Determine type
-          let isExpense = payment.operation_type === 'regular_payment';
-          const descLower = (payment.description || '').toLowerCase();
-          
-          if (mpUserId) {
-            if (payment.payer?.id === mpUserId) {
-              isExpense = true;
-            } else if (payment.collector?.id === mpUserId) {
-              isExpense = false;
-            }
-          } else {
-            // Fallback heuristics
-            if (descLower.startsWith('transferencia a ') || descLower.includes('enviaste') || descLower.includes('pago a ')) {
-              isExpense = true;
-            } else if (descLower.startsWith('transferencia de ') || descLower.includes('recibiste')) {
-              isExpense = false;
-            }
-          }
-
-          const type: TransactionType = isExpense ? 'expense' : 'income';
-          
-          let category = 'Mercado Pago';
-          if (descLower.includes('sueldo') || descLower.includes('haberes') || descLower.includes('honorarios')) {
-            category = 'Sueldo';
-          } else if (descLower.includes('transferencia') || payment.operation_type === 'money_transfer') {
-            category = 'Transferencias';
-          }
-          
-          // Check if transaction already exists
-          const exists = transactions.some(t => t.id === mpId);
-          
-          if (!exists) {
-            const docRef = doc(collection(db, `users/${user.uid}/transactions`), mpId);
-            await setDoc(docRef, {
-              userId: user.uid,
-              type,
-              amount,
-              category,
-              description: payment.description || 'Transacción de Mercado Pago',
-              date: payment.date_created.split('T')[0],
-              createdAt: serverTimestamp()
-            });
-            syncedCount++;
-          }
-        }
-        if (syncedCount > 0) {
-          showToast(`¡Se sincronizaron ${syncedCount} transacciones nuevas!`, 'success');
-        } else {
-          showToast('No hay transacciones nuevas para sincronizar.', 'info');
-        }
-      } else {
-        showToast('No se encontraron transacciones o el token es inválido.', 'error');
-      }
-    } catch (error) {
-      console.error("Error syncing MP:", error);
-      showToast('Error al sincronizar con Mercado Pago. Verifica tu token o conexión.', 'error');
-    } finally {
-      setIsSyncingMP(false);
-    }
-  };
 
   const [pinnedPeriod, setPinnedPeriod] = useState<PinnedPeriod | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -2115,25 +1966,6 @@ export default function App() {
               onUnpin={unpinPeriod}
               onRestore={restorePinnedPeriod}
             />
-            <button
-              onClick={() => isMPLinked ? handleMPSync() : setShowMPModal(true)}
-              disabled={isSyncingMP}
-              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
-                isMPLinked 
-                  ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-900/50' 
-                  : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
-              } ${isSyncingMP ? 'opacity-70 cursor-not-allowed' : ''}`}
-              title={isMPLinked ? "Cuenta vinculada (clic para sincronizar)" : "Vincular cuenta"}
-            >
-              {isSyncingMP ? (
-                <RefreshCw size={16} className="animate-spin" />
-              ) : (
-                <MercadoPagoIcon size={16} />
-              )}
-              <span className="hidden sm:inline">
-                {isSyncingMP ? 'Sincronizando...' : isMPLinked ? 'Cuenta vinculada' : 'Vincular cuenta'}
-              </span>
-            </button>
             {sheetConfig && (
               <a
                 href={sheetConfig.url}
@@ -3168,44 +3000,6 @@ export default function App() {
         </div>
       )}
       
-      {showMPModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 max-w-md w-full shadow-xl border border-zinc-200 dark:border-zinc-800">
-            <div className="flex items-center gap-3 mb-4">
-              <MercadoPagoIcon size={32} />
-              <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">Vincular Mercado Pago</h3>
-            </div>
-            
-            {!isMPLinked ? (
-              <p className="text-zinc-600 dark:text-zinc-400 mb-6 leading-relaxed">
-                Al vincular tu cuenta, tus transacciones recientes se sincronizarán automáticamente con la aplicación.
-              </p>
-            ) : (
-              <p className="text-zinc-600 dark:text-zinc-400 mb-6 leading-relaxed">
-                Tu cuenta de Mercado Pago está vinculada. ¿Deseas desvincularla?
-              </p>
-            )}
-
-            <div className="flex justify-end gap-3">
-              <button 
-                onClick={() => setShowMPModal(false)} 
-                className="px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium"
-              >
-                Cancelar
-              </button>
-              <button 
-                onClick={isMPLinked ? handleMPDisconnect : handleMPConnect} 
-                className={`px-4 py-2 rounded-xl text-white font-medium transition-colors ${
-                  isMPLinked ? 'bg-red-600 hover:bg-red-700' : 'bg-[#009EE3] hover:bg-[#0080B7]'
-                }`}
-              >
-                {isMPLinked ? 'Desvincular' : 'Conectar con Mercado Pago'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {showSheetsModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-zinc-900 rounded-2xl p-6 max-w-lg w-full shadow-xl border border-zinc-200 dark:border-zinc-800 animate-in fade-in zoom-in-95 duration-150">
