@@ -3520,15 +3520,15 @@ export default function App() {
               ) : (
                 <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-[600px] overflow-y-auto">
                   {filteredTransactions.map((t) => (
-                    <div key={t.id} className={`p-4 sm:px-6 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors flex items-center justify-between group ${selectedTransactionIds.includes(t.id) ? 'bg-zinc-50 dark:bg-zinc-800/30' : ''}`}>
-                      <div className="flex items-center gap-4">
+                    <div key={t.id} className={`p-4 sm:px-6 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors flex items-center justify-between gap-3 group ${selectedTransactionIds.includes(t.id) ? 'bg-zinc-50 dark:bg-zinc-800/30' : ''}`}>
+                      <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
                         <input
                           type="checkbox"
                           checked={selectedTransactionIds.includes(t.id)}
                           onChange={() => toggleTransactionSelection(t.id)}
-                          className="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
+                          className="w-4 h-4 shrink-0 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
                         />
-                        <div className={`p-3 rounded-full flex-shrink-0 ${
+                        <div className={`p-2 sm:p-3 rounded-full flex-shrink-0 ${
                           t.type === 'income' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400' :
                           t.type === 'expense' ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' :
                           t.type === 'saving' ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-600 dark:text-violet-400' :
@@ -3540,17 +3540,17 @@ export default function App() {
                           {t.type === 'saving' && <PiggyBank size={20} />}
                         </div>
                         
-                        <div>
-                          <p className="font-medium text-zinc-900 dark:text-zinc-100">{t.category}</p>
-                          <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
-                            <span>{t.description}</span>
-                            <span>•</span>
-                            <span>{formatTransactionDate(t.date)}</span>
+                        <div className="min-w-0">
+                          <p className="font-medium text-zinc-900 dark:text-zinc-100 truncate">{t.category}</p>
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 text-sm text-zinc-500 dark:text-zinc-400 mt-0.5 min-w-0">
+                            <span className="truncate">{t.description}</span>
+                            <span className="hidden sm:inline shrink-0">•</span>
+                            <span className="whitespace-nowrap shrink-0">{formatTransactionDate(t.date)}</span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-4">
+                      <div className="flex flex-col items-end sm:flex-row sm:items-center gap-1 sm:gap-4 shrink-0">
                         <span className={`font-medium whitespace-nowrap ${
                           t.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' :
                           t.type === 'expense' ? 'text-red-600 dark:text-red-400' :
@@ -3568,7 +3568,7 @@ export default function App() {
                             }
                           })()}
                         </span>
-                        <div className="flex opacity-0 group-hover:opacity-100 transition-all focus-within:opacity-100">
+                        <div className="flex sm:opacity-0 sm:group-hover:opacity-100 transition-all sm:focus-within:opacity-100">
                           <button
                             onClick={() => handleEdit(t)}
                             className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-all"
@@ -3921,7 +3921,7 @@ export default function App() {
       )}
 
       {/* Toast Notification HUD */}
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 max-w-sm w-full pointer-events-none">
+      <div className="fixed bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-full z-50 flex flex-col gap-3 sm:max-w-sm pointer-events-none">
         {toasts.map(t => (
           <div
             key={t.id}
