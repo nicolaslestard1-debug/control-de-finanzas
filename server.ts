@@ -49,7 +49,7 @@ function lanUrls(port: number) {
     const nets = os.networkInterfaces();
     for (const addrs of Object.values(nets)) {
       for (const addr of addrs || []) {
-        const family = addr.family === 4 || addr.family === 'IPv4';
+        const family = addr.family === 'IPv4' || (addr.family as unknown) === 4;
         if (family && !addr.internal) {
           urls.push(`http://${addr.address}:${port}`);
         }
@@ -135,17 +135,19 @@ async function startServer() {
         throw new Error(data.message || 'Failed to get token');
       }
 
-      // Send success message to parent window and close popup
+      // Send success message to parent window and close popup.
+      // The payload goes through JSON + escaping so it can never break out of the <script>.
+      const payload = JSON.stringify({
+        type: 'OAUTH_AUTH_SUCCESS',
+        token: data.access_token,
+        refresh_token: data.refresh_token,
+      }).replace(/</g, '\\u003c');
       res.send(`
         <html>
           <body>
             <script>
               if (window.opener) {
-                window.opener.postMessage({ 
-                  type: 'OAUTH_AUTH_SUCCESS', 
-                  token: '${data.access_token}',
-                  refresh_token: '${data.refresh_token}'
-                }, '*');
+                window.opener.postMessage(${payload}, window.location.origin);
                 window.close();
               } else {
                 window.location.href = '/';

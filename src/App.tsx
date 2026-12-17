@@ -1,12 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, Trash2, Wallet,
   Calendar, Tag, AlignLeft, X, Download, PiggyBank, BarChart3,
   PieChart as PieChartIcon,   Filter, LogOut, LogIn, Moon, Sun,
   Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff, House, ReceiptText, Repeat, Users, ChevronRight, type LucideIcon
 } from 'lucide-react';
-import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
-import * as XLSX from 'xlsx';
 import { auth, db, googleProvider } from './firebase';
 import { signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, User, GoogleAuthProvider, browserPopupRedirectResolver } from 'firebase/auth';
 import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp, getDocFromServer, runTransaction } from 'firebase/firestore';
@@ -19,6 +17,13 @@ import QuickAddCard from './QuickAddCard';
 import type { QuickItem, QuickType } from './quickEntry';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
+
+const OverviewBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.OverviewBarChart })));
+const DistributionBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.DistributionBarChart })));
+
+const ChartFallback = () => (
+  <div className="h-full w-full flex items-center justify-center text-sm text-zinc-400 dark:text-zinc-500">Cargando gráfico…</div>
+);
 
 const recurringInFlight = new Set<string>();
 
@@ -939,8 +944,17 @@ export default function App() {
     fetchRates();
   }, []);
 
+  // Download the charts in the background once the app is idle, so the Análisis
+  // tab also opens without internet (the service worker keeps what was downloaded).
+  useEffect(() => {
+    const warmUp = () => { import('./AnalysisCharts').catch(() => {}); };
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+    if (idle) idle(warmUp); else setTimeout(warmUp, 3000);
+  }, []);
+
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       if (event.data?.type === 'OAUTH_AUTH_SUCCESS' && event.data.token) {
         localStorage.setItem('mp_access_token', event.data.token);
         setIsMPLinked(true);
@@ -2016,7 +2030,15 @@ export default function App() {
     document.body.removeChild(link);
   };
 
-  const exportToExcel = () => {
+  const exportToExcel = async () => {
+    // Excel library is only downloaded when someone exports.
+    let XLSX: typeof import('xlsx');
+    try {
+      XLSX = await import('xlsx');
+    } catch {
+      alert('No se pudo preparar el archivo de Excel. Revisá tu conexión e intentá de nuevo.');
+      return;
+    }
     // Sort transactions by date, category, and amount
     const sortedTransactions = [...filteredTransactions].sort((a, b) => {
       // Date ascending
@@ -3345,21 +3367,9 @@ export default function App() {
                 </h2>
               </div>
               <div className="h-[300px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartBarData} margin={{ top: 20, right: 8, left: 0, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? "#3f3f46" : "#e4e4e7"} />
-                    <XAxis dataKey="name" interval={0} axisLine={false} tickLine={false} tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }} />
-                    <YAxis axisLine={false} tickLine={false} tickFormatter={(value) => `$${compactNumber.format(value)}`} width={56} tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }} />
-                    <Tooltip 
-                      formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
-                      cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
-                      contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', backgroundColor: isDarkMode ? '#18181b' : '#ffffff', color: isDarkMode ? '#f4f4f5' : '#18181b' }}
-                      itemStyle={{ color: isDarkMode ? '#f4f4f5' : '#18181b' }}
-                      labelStyle={{ color: isDarkMode ? '#a1a1aa' : '#71717a' }}
-                    />
-                    <Bar dataKey="valor" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <Suspense fallback={<ChartFallback />}>
+                  <OverviewBarChart data={chartBarData} isDarkMode={isDarkMode} compactNumber={compactNumber} formatDisplayValue={formatDisplayValue} />
+                </Suspense>
               </div>
             </div>
 
@@ -3375,36 +3385,9 @@ export default function App() {
               </div>
               {chartPieData.length > 0 ? (
                 <div className="h-[300px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      layout="vertical"
-                      data={chartPieData.slice(0, 10)}
-                      margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={isDarkMode ? "#3f3f46" : "#e4e4e7"} />
-                      <XAxis type="number" hide />
-                      <YAxis 
-                        dataKey="name" 
-                        type="category" 
-                        axisLine={false} 
-                        tickLine={false} 
-                        tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }}
-                        width={100}
-                      />
-                      <Tooltip 
-                        formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
-                        cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
-                        contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', backgroundColor: isDarkMode ? '#18181b' : '#ffffff', color: isDarkMode ? '#f4f4f5' : '#18181b' }}
-                        itemStyle={{ color: isDarkMode ? '#f4f4f5' : '#18181b' }}
-                        labelStyle={{ color: isDarkMode ? '#a1a1aa' : '#71717a' }}
-                      />
-                      <Bar dataKey="value" radius={[0, 4, 4, 0]}>
-                        {chartPieData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <Suspense fallback={<ChartFallback />}>
+                    <DistributionBarChart data={chartPieData} colors={COLORS} isDarkMode={isDarkMode} formatDisplayValue={formatDisplayValue} />
+                  </Suspense>
                 </div>
               ) : (
                 <div className="h-[300px] flex items-center justify-center text-zinc-500 dark:text-zinc-400 text-center">
