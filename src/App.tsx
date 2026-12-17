@@ -2016,7 +2016,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#f4f5f7] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans transition-colors duration-200">
       {/* Header */}
-      <header className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200/70 dark:border-zinc-800 px-4 sm:px-6 py-3 lg:pb-0 sticky top-0 z-30 transition-colors duration-200">
+      <header className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200/70 dark:border-zinc-800 px-4 sm:px-6 py-3 sticky top-0 z-30 transition-colors duration-200">
         {accessUrls[0] && (
           <p className="max-w-7xl mx-auto mb-3 text-xs text-zinc-500 dark:text-zinc-400">
             En el celular (Safari): abrí {accessUrls[0]} → Compartir → Agregar a inicio
@@ -2211,17 +2211,17 @@ export default function App() {
             Subiendo los cambios que hiciste sin conexión…
           </p>
         ) : null}
-        <nav aria-label="Secciones" className="hidden lg:flex max-w-7xl mx-auto mt-3 items-end justify-between">
-          <div className="flex items-center gap-1">
+        <nav aria-label="Secciones" className="hidden lg:flex max-w-7xl mx-auto mt-3 items-center justify-between">
+          <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70">
             {APP_TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 onClick={() => goToTab(id)}
                 aria-current={activeTab === id ? 'page' : undefined}
-                className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
                   activeTab === id
-                    ? 'border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-400'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    ? 'bg-white text-emerald-700 shadow-sm dark:bg-zinc-950 dark:text-emerald-400'
+                    : 'text-zinc-500 hover:text-zinc-900 hover:bg-white/60 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-700/50'
                 }`}
               >
                 <Icon size={16} />
@@ -2231,7 +2231,7 @@ export default function App() {
           </div>
           <button
             onClick={openAddSheet}
-            className="mb-2 flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition-colors"
+            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition-colors"
           >
             <Plus size={16} />
             Nuevo movimiento
