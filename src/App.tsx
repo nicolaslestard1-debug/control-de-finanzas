@@ -13,6 +13,8 @@ import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY
 import { formatTransactionDate, localIsoDate } from './dates';
 import GroupsCard from './GroupsCard';
 import { waitForWrite } from './offline';
+import { backupFileName, buildBackup, downloadBackup } from './backup';
+import { loadGroupsForBackup } from './backupLoad';
 import QuickAddCard from './QuickAddCard';
 import type { QuickItem, QuickType } from './quickEntry';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
@@ -1786,12 +1788,32 @@ export default function App() {
     }
   };
 
+  // Puts back movements that were just deleted, exactly as they were (same id, same data).
+  const restoreTransactions = async (removed: Transaction[]) => {
+    if (!user) return;
+    try {
+      await Promise.all(
+        removed.map(({ id, ...data }) =>
+          persistSet(`users/${user.uid}/transactions/${id}`, data as Record<string, unknown>)
+        )
+      );
+      showToast(removed.length === 1 ? 'Listo, volvió el movimiento.' : `Listo, volvieron ${removed.length} movimientos.`, 'success');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/transactions`);
+    }
+  };
+
   const handleDelete = async (id: string) => {
     if (!user) return;
     const txPath = `users/${user.uid}/transactions/${id}`;
+    const removed = transactions.find((t) => t.id === id);
     try {
       await persistDelete(txPath);
-      showToast('Transacción eliminada con éxito.', 'info');
+      if (removed) {
+        showToast('Movimiento eliminado.', 'info', { label: 'Deshacer', onClick: () => { void restoreTransactions([removed]); } });
+      } else {
+        showToast('Movimiento eliminado.', 'info');
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, txPath);
     }
@@ -1805,6 +1827,7 @@ export default function App() {
   const executeDeleteSelected = async () => {
     if (!user || selectedTransactionIds.length === 0) return;
     
+    const removed = transactions.filter((t) => selectedTransactionIds.includes(t.id));
     try {
       await Promise.all(
         selectedTransactionIds.map(id =>
@@ -1813,7 +1836,7 @@ export default function App() {
       );
       setSelectedTransactionIds([]);
       setShowDeleteConfirmModal(false);
-      showToast('Transacciones seleccionadas eliminadas.', 'info');
+      showToast('Transacciones seleccionadas eliminadas.', 'info', removed.length > 0 ? { label: 'Deshacer', onClick: () => { void restoreTransactions(removed); } } : undefined);
     } catch (error) {
       console.error("Error deleting multiple transactions:", error);
       handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}/transactions`);
@@ -2045,6 +2068,24 @@ export default function App() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  // Full copy of everything (movements, fixed, groups, categories) as a file. Read-only.
+  const exportBackup = async () => {
+    if (!user) return;
+    try {
+      const { groups, groupExpenses } = await loadGroupsForBackup(user);
+      const now = new Date();
+      const backup = buildBackup(
+        { transactions, recurring: recurringRules, customCategories, groups, groupExpenses },
+        now
+      );
+      downloadBackup(backup, backupFileName(now));
+      showToast(`Copia descargada: ${backup.counts.transactions} movimientos, ${backup.counts.recurring} fijos y ${backup.counts.groups} grupos.`, 'success');
+    } catch (error) {
+      console.error('Backup error', error);
+      showToast('No se pudo armar la copia de seguridad. Revisá tu conexión e intentá de nuevo.', 'error');
+    }
   };
 
   const exportToExcel = async () => {
@@ -2846,6 +2887,16 @@ export default function App() {
                     >
                       <CreditCard size={14} />
                       <span>Excel</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        exportBackup();
+                        setShowExportDropdown(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                    >
+                      <Download size={14} />
+                      <span>Copia de seguridad (todo)</span>
                     </button>
                     <div className="h-px bg-zinc-100 dark:bg-zinc-800 my-1" />
                     <button
