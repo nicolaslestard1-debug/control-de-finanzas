@@ -787,15 +787,32 @@ export default function App() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'error' | 'info'; message: string }>>([]);
+  type ToastAction = { label: string; onClick: () => void };
+  const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'error' | 'info'; message: string; action?: ToastAction }>>([]);
 
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success', action?: ToastAction) => {
     const id = crypto.randomUUID();
-    setToasts(prev => [...prev, { id, type, message }]);
+    setToasts(prev => [...prev, { id, type, message, action }]);
+    // Longer messages and ones with an action button stay a bit more on screen.
+    const duration = Math.min(10000, 4000 + message.length * 35) + (action ? 3000 : 0);
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
-    }, 5000);
+    }, duration);
   }, []);
+
+  // In-app question window, instead of the grey one the browser draws.
+  const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; confirmLabel: string; resolve: (ok: boolean) => void } | null>(null);
+  const askConfirm = useCallback(
+    (opts: { title: string; message: string; confirmLabel?: string }) =>
+      new Promise<boolean>((resolve) => {
+        setConfirmDialog({ title: opts.title, message: opts.message, confirmLabel: opts.confirmLabel ?? 'Continuar', resolve });
+      }),
+    []
+  );
+  const closeConfirm = (ok: boolean) => {
+    confirmDialog?.resolve(ok);
+    setConfirmDialog(null);
+  };
 
   const handleFirestoreError = useCallback((error: unknown, operationType: OperationType, path: string | null) => {
     const message = error instanceof Error ? error.message : String(error);
@@ -983,11 +1000,11 @@ export default function App() {
       );
 
       if (!authWindow) {
-        alert('Por favor, permite las ventanas emergentes (popups) para vincular tu cuenta.');
+        showToast('Por favor, permite las ventanas emergentes (popups) para vincular tu cuenta.', 'error');
       }
     } catch (error) {
       console.error('OAuth error:', error);
-      alert('Error al iniciar la vinculación con Mercado Pago.');
+      showToast('Error al iniciar la vinculación con Mercado Pago.', 'error');
     }
   };
 
@@ -1071,16 +1088,16 @@ export default function App() {
           }
         }
         if (syncedCount > 0) {
-          alert(`¡Se sincronizaron ${syncedCount} transacciones nuevas!`);
+          showToast(`¡Se sincronizaron ${syncedCount} transacciones nuevas!`, 'success');
         } else {
-          alert('No hay transacciones nuevas para sincronizar.');
+          showToast('No hay transacciones nuevas para sincronizar.', 'info');
         }
       } else {
-        alert('No se encontraron transacciones o el token es inválido.');
+        showToast('No se encontraron transacciones o el token es inválido.', 'error');
       }
     } catch (error) {
       console.error("Error syncing MP:", error);
-      alert('Error al sincronizar con Mercado Pago. Verifica tu token o conexión.');
+      showToast('Error al sincronizar con Mercado Pago. Verifica tu token o conexión.', 'error');
     } finally {
       setIsSyncingMP(false);
     }
@@ -2036,7 +2053,7 @@ export default function App() {
     try {
       XLSX = await import('xlsx');
     } catch {
-      alert('No se pudo preparar el archivo de Excel. Revisá tu conexión e intentá de nuevo.');
+      showToast('No se pudo preparar el archivo de Excel. Revisá tu conexión e intentá de nuevo.', 'error');
       return;
     }
     // Sort transactions by date, category, and amount
@@ -2069,16 +2086,20 @@ export default function App() {
   const handleDisconnectSheets = async () => {
     if (!user) return;
     try {
-      if (confirm('¿Estás seguro de que deseas desvincular esta planilla? Los datos no se borrarán de Google Sheets, pero la aplicación ya no los sincronizará automáticamente aquí.')) {
+      if (await askConfirm({
+        title: 'Desvincular planilla',
+        message: 'Los datos no se borrarán de Google Sheets, pero la aplicación ya no los sincronizará automáticamente aquí.',
+        confirmLabel: 'Sí, desvincular',
+      })) {
         await deleteDoc(doc(db, `users/${user.uid}/settings/googlesheets`));
         setSheetConfig(null);
         setCustomSheetsUrlOrId('');
         setCustomTabName('Control de Finanzas');
-        alert('Planilla desvinculada del sistema.');
+        showToast('Planilla desvinculada del sistema.', 'success');
       }
     } catch (err) {
       console.error(err);
-      alert('Error al desvincular la planilla.');
+      showToast('Error al desvincular la planilla.', 'error');
     }
   };
 
@@ -2092,7 +2113,7 @@ export default function App() {
       let tabName = customTabName.trim() || 'Control de Finanzas';
 
       if (!spreadsheetId) {
-        alert('Por favor introduce un enlace o ID de planilla válido.');
+        showToast('Por favor introduce un enlace o ID de planilla válido.', 'error');
         setIsSavingConfig(false);
         return;
       }
@@ -2137,11 +2158,11 @@ export default function App() {
         customTabName: tabName
       });
 
-      alert('¡Planilla vinculada con éxito! Ahora se sincronizará o recuperará usando esta planilla.');
+      showToast('¡Planilla vinculada con éxito! Ahora se sincronizará o recuperará usando esta planilla.', 'success');
       setShowSheetsModal(false);
     } catch (err) {
       console.error(err);
-      alert(err instanceof Error ? err.message : 'Error al vincular la planilla.');
+      showToast(err instanceof Error ? err.message : 'Error al vincular la planilla.', 'error');
     } finally {
       setIsSavingConfig(false);
     }
@@ -2325,11 +2346,11 @@ export default function App() {
       });
 
       showToast(`¡Recuperación exitosa! Se importaron ${importedCount} transacciones de tu planilla directamente a la base de datos de Firebase.`, 'success');
-      alert(`¡Recuperación exitosa! Se importaron ${importedCount} transacciones de tu planilla directamente a Firebase Firestore.`);
+      showToast(`¡Recuperación exitosa! Se importaron ${importedCount} transacciones de tu planilla directamente a Firebase Firestore.`, 'success');
       setShowSheetsModal(false);
     } catch (err) {
       console.error(err);
-      alert(err instanceof Error ? err.message : 'Error al recuperar e importar registros.');
+      showToast(err instanceof Error ? err.message : 'Error al recuperar e importar registros.', 'error');
     } finally {
       setIsImportingSheets(false);
       setImportProgress(null);
@@ -2511,7 +2532,7 @@ export default function App() {
         customTabName: tabName
       });
 
-      alert(`¡Sincronización exitosa en la pestaña "${tabName}"!`);
+      showToast(`¡Sincronización exitosa en la pestaña "${tabName}"!`, 'success');
       return true;
     } catch (error) {
       console.error("Error syncing Google Sheets:", error);
@@ -3959,7 +3980,12 @@ export default function App() {
                 <button
                   onClick={async () => {
                     if (filteredTransactions.length === 0) {
-                      if (!confirm('Tu lista actual de transacciones está vacía. Si inicias la sincronización ahora, se borrarán los datos de la pestaña de Sheets para que coincidan. Si lo que quieres es recuperar tus datos de Sheets a Firebase, usa el botón "Importar / Recuperar datos desde Sheets" arriba. ¿Deseas continuar con la sincronización vacía?')) {
+                      const keepGoing = await askConfirm({
+                        title: 'Sincronizar con la lista vacía',
+                        message: 'Tu lista actual de transacciones está vacía. Si sincronizás ahora, se borrarán los datos de la pestaña de Sheets para que coincidan. Si querés recuperar tus datos de Sheets, usá el botón «Importar / Recuperar datos desde Sheets» de más arriba.',
+                        confirmLabel: 'Sincronizar vacía',
+                      });
+                      if (!keepGoing) {
                         return;
                       }
                     }
@@ -4019,6 +4045,29 @@ export default function App() {
         </div>
       )}
 
+      {confirmDialog && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" role="dialog" aria-modal="true">
+          <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 max-w-md w-full shadow-xl border border-zinc-200 dark:border-zinc-800">
+            <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-3">{confirmDialog.title}</h3>
+            <p className="text-zinc-600 dark:text-zinc-400 mb-6 leading-relaxed">{confirmDialog.message}</p>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => closeConfirm(false)}
+                className="px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={() => closeConfirm(true)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors"
+              >
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Toast Notification HUD */}
       <div className="fixed bottom-[calc(9.5rem+env(safe-area-inset-bottom))] lg:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-full z-[60] flex flex-col gap-3 sm:max-w-sm pointer-events-none">
         {toasts.map(t => (
@@ -4032,15 +4081,27 @@ export default function App() {
                 : 'bg-zinc-800/95 dark:bg-zinc-900/95 text-zinc-100 dark:text-zinc-200 border-zinc-700/50'
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
               {t.type === 'success' && <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />}
               {t.type === 'error' && <div className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />}
               {t.type === 'info' && <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />}
               <span>{t.message}</span>
             </div>
+            {t.action && (
+              <button
+                onClick={() => {
+                  t.action?.onClick();
+                  setToasts(prev => prev.filter(item => item.id !== t.id));
+                }}
+                className="font-semibold underline underline-offset-2 whitespace-nowrap"
+              >
+                {t.action.label}
+              </button>
+            )}
             <button
               onClick={() => setToasts(prev => prev.filter(item => item.id !== t.id))}
               className="text-zinc-400 hover:text-zinc-100 transition-colors"
+              aria-label="Cerrar aviso"
             >
               <X size={16} />
             </button>
