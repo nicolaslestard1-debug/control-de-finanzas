@@ -941,6 +941,7 @@ export default function App() {
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       if (event.data?.type === 'OAUTH_AUTH_SUCCESS' && event.data.token) {
         localStorage.setItem('mp_access_token', event.data.token);
         setIsMPLinked(true);
