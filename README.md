@@ -11,11 +11,13 @@ Entrá con Google. En el celular, abrí el mismo link y agregala a la pantalla d
 ## Qué hace
 
 - Carga gastos, ingresos, reembolsos y ahorros, con categorías
-- Muestra balance, gráficos y un análisis del período
-- Permite movimientos recurrentes (por ejemplo, un alquiler todos los meses)
+- **Carga rápida** por texto o dictado: «café 2800, uber 3200»
+- **Gastos fijos y cuotas** que se cargan solos cada mes, con aviso de próximos pagos
+- **Grupos** para dividir gastos con otras personas (balances y saldar deudas)
+- Balance, gráficos y análisis del período, con filtro de fechas
+- **Funciona sin internet**: lo que cargues se guarda en el aparato y se sincroniza al volver la conexión
 - Exporta a CSV o Excel
 - Puede vincular Mercado Pago y sincronizar con Google Sheets
-- Incluye un asistente de IA para consultar tus números
 - Modo claro y oscuro
 
 Cada persona ve **solo sus** datos. Si compartís el link, quien entre usa su propia cuenta de Google.
@@ -35,7 +37,7 @@ Cada persona ve **solo sus** datos. Si compartís el link, quien entre usa su pr
 
 ## Stack
 
-React, Vite, Firebase (Authentication + Firestore) y Vercel. En local puede guardar en un archivo JSON, sin Google.
+React, Vite, Tailwind, Firebase (Authentication + Firestore) y Vercel. En local puede guardar en un archivo JSON, sin Google. Las funciones de la carpeta `api/` (solo Mercado Pago) corren en Vercel.
 
 ---
 
@@ -55,17 +57,16 @@ Abrí la URL que muestre la terminal (por ejemplo `http://localhost:3000`).
 
 ### Variables de entorno
 
-En `.env`:
+Solo hacen falta si vas a conectar Mercado Pago. En local van en `.env`; en producción, en Vercel (Settings → Environment Variables):
 
 ```bash
 APP_URL=http://localhost:3000
-GEMINI_API_KEY=
 MP_CLIENT_ID=
 MP_CLIENT_SECRET=
 ```
 
-- `GEMINI_API_KEY`: para el asistente. Se crea en [Google AI Studio](https://aistudio.google.com/apikey).
-- `MP_CLIENT_ID` / `MP_CLIENT_SECRET`: solo si vas a conectar Mercado Pago.
+- `MP_CLIENT_ID` / `MP_CLIENT_SECRET`: salen de tu aplicación en [Mercado Pago Developers](https://www.mercadopago.com.ar/developers). Allí hay que registrar la dirección de redireccionamiento `https://control-de-finanzas-six.vercel.app/api/auth/mp/callback`.
+- `APP_URL`: opcional en Vercel; si no está, se usa el dominio desde el que se abre la app.
 
 Para que el login de Google y el guardado en la nube funcionen en producción, hay que configurar un proyecto de Firebase (Authentication con Google y Firestore) y desplegar, por ejemplo en Vercel.
 
