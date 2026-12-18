@@ -83,4 +83,26 @@ describe('monthlySummary', () => {
     expect(budgetLine({ total: 3, over: [] })).toBe('Presupuestos: los 3 dentro del límite');
     expect(monthTitle('2027-01')).toBe('enero 2027');
   });
+
+  it('follows a custom cutoff: counts from payday and compares the same number of days', () => {
+    // Cobro el 30: el ciclo de diciembre va del 30 nov al 29 dic; hoy es el día 18 del ciclo.
+    const data = [...DATA, tx('expense', 5000, 'Comida', '2026-11-30'), tx('expense', 777, 'Comida', '2026-12-30')];
+    const s = buildMonthSummary(data, '2026-12', {}, NOW, { kind: 'day', day: 30 });
+    expect(s.title).toBe('diciembre 2026');
+    expect(s.rangeNote).toBe('30 nov – 29 dic');
+    expect(s.partialNote).toBe('al 17 de diciembre');
+    expect(s.totals.expense).toBe(186500 + 5000); // el gasto del 30 de nov entra; el del 30 de dic ya es del ciclo siguiente
+    expect(s.movements).toBe(8);
+    // Ciclo anterior: 30 oct al 16 nov (18 días), no el mes completo.
+    expect(s.compareLabel).toBe('vs 30 oct – 16 nov');
+    expect(Math.round(s.expenseChange as number)).toBe(-4); // 191.500 vs 200.000
+    expect(summaryText(s)).toContain('📊 Mis finanzas · diciembre 2026 (30 nov – 29 dic) (al 17 de diciembre)');
+  });
+
+  it('treats a finished custom cycle as a whole and the natural month as before', () => {
+    const done = buildMonthSummary(DATA, '2026-11', {}, NOW, { kind: 'day', day: 30 });
+    expect(done.partialNote).toBeNull();
+    expect(done.compareLabel).toBe('vs octubre');
+    expect(buildMonthSummary(DATA, '2026-12', {}, NOW).rangeNote).toBeNull();
+  });
 });

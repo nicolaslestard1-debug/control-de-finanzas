@@ -58,3 +58,30 @@ test('Resumen del mes: muestra los números, cambia de mes, copia el texto y baj
   await dialog.getByRole('button', { name: 'Cerrar' }).click();
   await expect(dialog).toBeHidden();
 });
+
+test('Resumen del mes: con corte de mes cuenta desde el día de cobro', async ({ page, request }) => {
+  const hoy = todayAR();
+  const [y, m, d] = hoy.split('-').map(Number);
+  const ayer = new Date(y, m - 1, d - 1);
+  const ayerIso = `${ayer.getFullYear()}-${String(ayer.getMonth() + 1).padStart(2, '0')}-${String(ayer.getDate()).padStart(2, '0')}`;
+  await seed(request, [
+    { type: 'income', amount: 1000000, category: 'Sueldo', description: 'Sueldo', date: hoy },
+    { type: 'expense', amount: 3000, category: 'Comida', description: 'Hoy', date: hoy },
+    { type: 'expense', amount: 7777, category: 'Comida', description: 'Ayer', date: ayerIso },
+  ]);
+  const store = await (await request.get('/api/data')).json();
+  store.period = { cutoff: { kind: 'day', day: d } }; // hoy es día de cobro
+  expect((await request.put('/api/data', { data: store })).ok()).toBeTruthy();
+
+  await openApp(page);
+  await goTo(page, 'Análisis');
+  await page.getByRole('button', { name: 'Compartir', exact: true }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Resumen del mes' });
+  const text = dialog.getByTestId('summary-text');
+
+  // El ciclo actual arranca hoy: el gasto de ayer es del ciclo anterior.
+  await expect(text).toContainText('💸 Gastos: $ 3.000');
+  await expect(text).toContainText(/\(\d+ \S+ – \d+ \S+\)/);
+  await dialog.getByRole('button', { name: /Mes pasado/ }).click();
+  await expect(text).toContainText('💸 Gastos: $ 7.777');
+});
