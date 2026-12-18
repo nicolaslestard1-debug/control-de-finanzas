@@ -22,15 +22,22 @@ export function DistributionBarChart({
   colors,
   isDarkMode,
   formatDisplayValue,
+  onSelect,
 }: {
   data: { name: string; value: number }[];
   colors: string[];
   isDarkMode: boolean;
   formatDisplayValue: FormatValue;
+  /** Tapping a bar (or its label) opens Historial filtered by that category. */
+  onSelect?: (name: string) => void;
 }) {
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <BarChart layout="vertical" data={data.slice(0, 10)} margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
+      <BarChart
+        layout="vertical"
+        data={data.slice(0, 10)}
+        margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
+      >
         <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={isDarkMode ? '#3f3f46' : '#e4e4e7'} />
         <XAxis type="number" hide />
         <YAxis
@@ -38,15 +45,37 @@ export function DistributionBarChart({
           type="category"
           axisLine={false}
           tickLine={false}
-          tick={{ fill: isDarkMode ? '#a1a1aa' : '#71717a', fontSize: 12 }}
           width={100}
+          tick={(props: any) => (
+            <text
+              x={props.x}
+              y={props.y}
+              dy={4}
+              textAnchor="end"
+              fontSize={12}
+              fill={isDarkMode ? '#a1a1aa' : '#71717a'}
+              style={onSelect ? { cursor: 'pointer' } : undefined}
+              onClick={onSelect ? () => onSelect(String(props.payload?.value ?? '')) : undefined}
+            >
+              {props.payload?.value}
+            </text>
+          )}
         />
         <Tooltip
           formatter={(value: number, _name: string, props: any) => [formatDisplayValue(value, props.payload.name), 'Monto']}
           cursor={{ fill: isDarkMode ? '#27272a' : '#f4f4f5' }}
           {...tooltipStyle(isDarkMode)}
         />
-        <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+        <Bar
+          dataKey="value"
+          radius={[0, 4, 4, 0]}
+          cursor={onSelect ? 'pointer' : undefined}
+          // Fires on the bar itself, so a tap on a phone works without hovering first.
+          onClick={onSelect ? (entry: any) => {
+            const name = entry?.payload?.name ?? entry?.name;
+            if (name) onSelect(String(name));
+          } : undefined}
+        >
           {data.map((_entry, index) => (
             <Cell key={`cell-${index}`} fill={colors[index % colors.length]} />
           ))}
