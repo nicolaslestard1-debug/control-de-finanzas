@@ -6,6 +6,7 @@ export type BackupInput = {
   transactions: unknown[];
   recurring: unknown[];
   customCategories: unknown;
+  budgets: unknown;
   groups: unknown[];
   groupExpenses: unknown[];
 };

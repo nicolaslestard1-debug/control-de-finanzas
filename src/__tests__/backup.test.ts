@@ -13,6 +13,7 @@ describe('backup', () => {
         transactions: [{ id: 'a', amount: 1 }, { id: 'b', amount: 2 }],
         recurring: [{ id: 'r' }],
         customCategories: { expense: ['Gym'] },
+        budgets: { Comida: 300000 },
         groups: [],
         groupExpenses: [],
       },
@@ -21,6 +22,7 @@ describe('backup', () => {
     expect(backup.counts).toEqual({ transactions: 2, recurring: 1, groups: 0, groupExpenses: 0 });
     expect(backup.transactions).toHaveLength(2);
     expect(backup.customCategories).toEqual({ expense: ['Gym'] });
+    expect(backup.budgets).toEqual({ Comida: 300000 });
     expect(backup.exportedAt).toBe('2026-06-01T00:00:00.000Z');
   });
 
