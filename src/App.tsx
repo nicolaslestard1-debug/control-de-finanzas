@@ -20,6 +20,8 @@ import type { QuickItem, QuickType } from './quickEntry';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import TopCategoriesCard from './TopCategoriesCard';
 import { MovementAvatar } from './MovementAvatar';
+import { AnalysisSummary } from './AnalysisSummary';
+import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 import { FinancialAnalysis } from './FinancialAnalysis';
@@ -27,7 +29,7 @@ import { PeriodFilter } from './PeriodFilter';
 import { RecurringRulesCard } from './RecurringRulesCard';
 import { DEFAULT_CATEGORIES, getGroupedCategory, sortCategories, topCategories, type Transaction, type TransactionType } from './categories';
 
-const OverviewBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.OverviewBarChart })));
+const MonthlyEvolutionChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.MonthlyEvolutionChart })));
 const DistributionBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.DistributionBarChart })));
 
 const ChartFallback = () => (
@@ -1773,25 +1775,25 @@ export default function App() {
 
   const COLORS = ['#f87171', '#fb923c', '#fbbf24', '#a3e635', '#34d399', '#2dd4bf', '#38bdf8', '#818cf8', '#c084fc', '#f472b6'];
 
-  const chartBarData = useMemo(() => {
-    if (!expandedBox || expandedBox === 'balance') {
-      return [
-        { name: 'Ingresos', valor: totalIncome + totalRefund, fill: '#10b981' },
-        { name: 'Gastos', valor: totalExpense, fill: '#ef4444' },
-        { name: 'Ahorros', valor: totalSaving, fill: '#8b5cf6' }
-      ];
-    }
-    
-    // If a box is expanded, show top categories for that box
-    return (boxBreakdown || []).slice(0, 8).map((item, index) => ({
-      name: item.name,
-      valor: item.value,
-      fill: COLORS[index % COLORS.length]
-    }));
-  }, [expandedBox, totalIncome, totalRefund, totalExpense, totalSaving, boxBreakdown]);
-
   const rangeInvalid = timeFilter === 'custom' && isRangeInvalid(startDate, endDate);
   const activePeriodLabel = formatPeriodLabel(timeFilter, startDate, endDate);
+
+  // Análisis: totals of the period, the same stretch just before it, and the last 6 months.
+  // The search box applies here too, so the numbers match the list.
+  const analysisData = useMemo(() => {
+    if (activeTab !== 'analysis') return null;
+    const search = searchTerm.toLowerCase();
+    const matches = (t: Transaction) =>
+      !search || t.category.toLowerCase().includes(search) || t.description.toLowerCase().includes(search);
+    const searched = search ? transactions.filter(matches) : transactions;
+    const prevRange = previousPeriod(timeFilter, startDate, endDate);
+    return {
+      current: sumTotals(search ? timeFilteredTransactions.filter(matches) : timeFilteredTransactions),
+      previous: prevRange ? sumTotals(searched.filter((t) => inRange(t.date, prevRange.start, prevRange.end))) : null,
+      compareLabel: prevRange?.label ?? (timeFilter === 'all' ? 'Todo el historial' : 'Sin período para comparar'),
+      months: monthlySeries(searched, seriesEndMonth(timeFilter, endDate), 6),
+    };
+  }, [activeTab, searchTerm, transactions, timeFilteredTransactions, timeFilter, startDate, endDate]);
   const isPinned = !!(
     pinnedPeriod &&
     timeFilter === 'custom' &&
@@ -2616,43 +2618,53 @@ export default function App() {
                 <p>Probá con otro período o cargá algunos movimientos.</p>
               </div>
             )}
-        {filteredTransactions.length > 0 && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-6">
-              <div className="flex items-center gap-2 mb-6">
-                <BarChart3 size={20} className="text-zinc-400 dark:text-zinc-500" />
-                <h2 className="text-lg font-semibold">
-                  {expandedBox === 'saving' ? 'Ahorros por Categoría' : 
-                   expandedBox === 'income' ? 'Ingresos por Categoría' : 
-                   expandedBox === 'expense' ? 'Gastos por Categoría' : 
-                   expandedBox === 'refund' ? 'Reembolsos por Categoría' : 'Resumen General'}
-                </h2>
+        {filteredTransactions.length > 0 && analysisData && (
+          <AnalysisSummary
+            current={analysisData.current}
+            previous={analysisData.previous}
+            compareLabel={analysisData.compareLabel}
+          />
+        )}
+
+        {filteredTransactions.length > 0 && analysisData && (
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+            <div className="lg:col-span-3 bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4">
+                <div className="flex items-center gap-2">
+                  <BarChart3 size={20} className="text-zinc-400 dark:text-zinc-500" />
+                  <h2 className="text-lg font-semibold">Evolución mes a mes</h2>
+                </div>
+                <ul className="flex items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400" aria-label="Últimos 6 meses">
+                  <li className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" />Ingresos</li>
+                  <li className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-rose-500" />Gastos</li>
+                  <li className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-violet-500" />Ahorros</li>
+                </ul>
               </div>
-              <div className="h-[300px] w-full">
+              <div className="h-[280px] w-full">
                 <Suspense fallback={<ChartFallback />}>
-                  <OverviewBarChart data={chartBarData} isDarkMode={isDarkMode} compactNumber={compactNumber} formatDisplayValue={formatDisplayValue} />
+                  <MonthlyEvolutionChart data={analysisData.months} isDarkMode={isDarkMode} compactNumber={compactNumber} formatCurrency={formatCurrency} />
                 </Suspense>
               </div>
             </div>
 
-            <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-6">
-              <div className="flex items-center gap-2 mb-6">
+            <div className="lg:col-span-2 bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6">
+              <div className="flex items-center gap-2 mb-4">
                 <PieChartIcon size={20} className="text-zinc-400 dark:text-zinc-500" />
                 <h2 className="text-lg font-semibold">
                   {expandedBox === 'saving' ? 'Distribución de Ahorros' : 
                    expandedBox === 'income' ? 'Distribución de Ingresos' : 
                    expandedBox === 'expense' ? 'Distribución de Gastos' : 
-                   expandedBox === 'refund' ? 'Distribución de Reembolsos' : 'Gastos por Categoría'}
+                   expandedBox === 'refund' ? 'Distribución de Reembolsos' : 'Gastos y ahorros por categoría'}
                 </h2>
               </div>
               {chartPieData.length > 0 ? (
-                <div className="h-[300px] w-full">
+                <div className="h-[280px] w-full">
                   <Suspense fallback={<ChartFallback />}>
                     <DistributionBarChart data={chartPieData} colors={COLORS} isDarkMode={isDarkMode} formatDisplayValue={formatDisplayValue} />
                   </Suspense>
                 </div>
               ) : (
-                <div className="h-[300px] flex items-center justify-center text-zinc-500 dark:text-zinc-400 text-center">
+                <div className="h-[280px] flex items-center justify-center text-zinc-500 dark:text-zinc-400 text-center">
                   No hay datos registrados para analizar en esta sección.
                 </div>
               )}
