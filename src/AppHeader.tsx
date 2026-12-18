@@ -1,6 +1,6 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { ChevronDown, CreditCard, Download, ExternalLink, FileSpreadsheet, House, LogOut, Moon, PieChart as PieChartIcon, Plus, ReceiptText, RefreshCw, Repeat, Settings, Sun, Users, Wallet, WifiOff } from 'lucide-react';
+import { ArchiveRestore, ChevronDown, CreditCard, Download, ExternalLink, FileSpreadsheet, House, LogOut, Moon, PieChart as PieChartIcon, Plus, ReceiptText, RefreshCw, Repeat, Settings, Sun, Users, Wallet, WifiOff } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { PeriodFilter, type CycleControls } from './PeriodFilter';
 import { isLocalUser } from './localStore';
@@ -43,6 +43,7 @@ export interface AppHeaderProps {
   exportToCSV: () => void;
   exportToExcel: () => void | Promise<void>;
   exportBackup: () => void | Promise<void>;
+  openRestore: () => void;
   sheetConfig: SheetConfig | null;
   isSyncingSheets: boolean;
   syncToGoogleSheets: () => unknown;
@@ -57,7 +58,7 @@ export function AppHeader({
   user, accessUrls, activeTab, goToTab, isDarkMode, setIsDarkMode, timeFilter, setTimeFilter, cycle,
   startDate, setStartDate, endDate, setEndDate, rangeInvalid, isPinned, pinnedPeriod, pinPeriod,
   unpinPeriod, restorePinnedPeriod, openAddSheet, showExportDropdown, setShowExportDropdown,
-  exportToCSV, exportToExcel, exportBackup, sheetConfig, isSyncingSheets, syncToGoogleSheets,
+  exportToCSV, exportToExcel, exportBackup, openRestore, sheetConfig, isSyncingSheets, syncToGoogleSheets,
   setShowSheetsModal, handleLogin, handleLogout, isOnline, showSyncing,
 }: AppHeaderProps) {
   return (
@@ -191,6 +192,16 @@ export function AppHeader({
                     >
                       <Download size={14} />
                       <span>Copia de seguridad (todo)</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        openRestore();
+                        setShowExportDropdown(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                    >
+                      <ArchiveRestore size={14} />
+                      <span>Restaurar copia…</span>
                     </button>
                     <div className="h-px bg-zinc-100 dark:bg-zinc-800 my-1" />
                     <button
