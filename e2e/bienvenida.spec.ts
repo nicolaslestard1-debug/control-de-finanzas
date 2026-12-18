@@ -47,3 +47,18 @@ test('Sin el aviso especial, el modo local no muestra la bienvenida', async ({ p
   await page.waitForTimeout(600);
   await expect(bienvenida(page)).toHaveCount(0);
 });
+
+test('Bienvenida: el botón «Ver bienvenida» la abre cuando quieras, aunque ya tengas movimientos', async ({ page, request }) => {
+  await seed(request, [{ type: 'expense', amount: 1000, category: 'Comida', description: 'Almuerzo', date: todayAR() }]);
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Secciones' }).filter({ visible: true }).first()).toBeVisible();
+  await expect(bienvenida(page)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Ver bienvenida' }).click();
+  await expect(bienvenida(page)).toBeVisible();
+  await expect(bienvenida(page).getByText('Bienvenido a Finanzas')).toBeVisible();
+  await bienvenida(page).getByRole('button', { name: 'Siguiente' }).click();
+  await expect(bienvenida(page).getByText('Cargá en segundos')).toBeVisible();
+  await bienvenida(page).getByRole('button', { name: 'Cerrar bienvenida' }).click();
+  await expect(bienvenida(page)).toBeHidden();
+});

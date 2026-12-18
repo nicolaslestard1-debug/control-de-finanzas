@@ -1,6 +1,6 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { ArchiveRestore, ChevronDown, CreditCard, Download, ExternalLink, FileSpreadsheet, House, LogOut, Moon, PieChart as PieChartIcon, Plus, ReceiptText, RefreshCw, Repeat, Settings, Sun, Users, Wallet, WifiOff } from 'lucide-react';
+import { ArchiveRestore, ChevronDown, CircleHelp, CreditCard, Download, ExternalLink, FileSpreadsheet, House, LogOut, Moon, PieChart as PieChartIcon, Plus, ReceiptText, RefreshCw, Repeat, Settings, Sun, Users, Wallet, WifiOff } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { PeriodFilter, type CycleControls } from './PeriodFilter';
 import { isLocalUser } from './localStore';
@@ -44,6 +44,7 @@ export interface AppHeaderProps {
   exportToExcel: () => void | Promise<void>;
   exportBackup: () => void | Promise<void>;
   openRestore: () => void;
+  openWelcome: () => void;
   sheetConfig: SheetConfig | null;
   isSyncingSheets: boolean;
   syncToGoogleSheets: () => unknown;
@@ -58,7 +59,7 @@ export function AppHeader({
   user, accessUrls, activeTab, goToTab, isDarkMode, setIsDarkMode, timeFilter, setTimeFilter, cycle,
   startDate, setStartDate, endDate, setEndDate, rangeInvalid, isPinned, pinnedPeriod, pinPeriod,
   unpinPeriod, restorePinnedPeriod, openAddSheet, showExportDropdown, setShowExportDropdown,
-  exportToCSV, exportToExcel, exportBackup, openRestore, sheetConfig, isSyncingSheets, syncToGoogleSheets,
+  exportToCSV, exportToExcel, exportBackup, openRestore, openWelcome, sheetConfig, isSyncingSheets, syncToGoogleSheets,
   setShowSheetsModal, handleLogin, handleLogout, isOnline, showSyncing,
 }: AppHeaderProps) {
   return (
@@ -246,6 +247,14 @@ export function AppHeader({
               ) : (
                 <img src={user.photoURL || ''} alt="User" className="w-8 h-8 rounded-full border border-zinc-200 dark:border-zinc-800" />
               )}
+              <button
+                onClick={openWelcome}
+                aria-label="Ver bienvenida"
+                title="Ver la bienvenida"
+                className="p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
+              >
+                <CircleHelp size={18} />
+              </button>
               <button
                 onClick={handleLogout}
                 className="p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
