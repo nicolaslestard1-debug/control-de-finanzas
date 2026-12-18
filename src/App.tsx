@@ -25,6 +25,8 @@ import { cleanLimits, type BudgetLimits } from './budgets';
 import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from './recurringSuggestions';
 import { CutoffDialog } from './CutoffDialog';
 import { WelcomeDialog, WELCOME_SEEN_KEY } from './WelcomeDialog';
+import { JoinGroupDialog } from './JoinGroupDialog';
+import { parseJoinParam } from './sharedGroups';
 import { NATURAL_CUTOFF, SPANS, cleanCutoff, cleanSpan, currentCycleKey, describeCutoff, previousSelection, rangeCaption, selectionLabel, selectionRange, shiftKey, type Cutoff, type Span } from './cycles';
 import { AppHeader, APP_TABS, type AppTab } from './AppHeader';
 import { TransactionRow } from './TransactionRow';
@@ -179,6 +181,17 @@ export default function App() {
   const [showCutoffDialog, setShowCutoffDialog] = useState(false);
   const [txReady, setTxReady] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  // Link de invitación a un grupo compartido. Se guarda en el dispositivo para que sobreviva al inicio de sesión.
+  const [pendingJoin, setPendingJoin] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const fromLink = parseJoinParam(window.location.search);
+    if (fromLink) {
+      localStorage.setItem('finanzas.pendingJoin', fromLink);
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      return fromLink;
+    }
+    return parseJoinParam(`?unirme=${localStorage.getItem('finanzas.pendingJoin') ?? ''}`);
+  });
   const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   const [showMonthSummary, setShowMonthSummary] = useState(false);
   // Tailwind's lg breakpoint: the budgets card sits in the side column there and in the main column on phones.
@@ -382,11 +395,16 @@ export default function App() {
   // Bienvenida: solo a quien entra por primera vez (sin movimientos) y una sola vez por dispositivo.
   // En modo local (desarrollo) solo se muestra con ?bienvenida en la dirección.
   useEffect(() => {
-    if (!user || !txReady || transactions.length > 0) return;
+    if (!user || !txReady || transactions.length > 0 || pendingJoin) return;
     if (localStorage.getItem(WELCOME_SEEN_KEY)) return;
     if (isLocalUser(user) && !new URLSearchParams(window.location.search).has('bienvenida')) return;
     setShowWelcome(true);
-  }, [user, txReady, transactions.length]);
+  }, [user, txReady, transactions.length, pendingJoin]);
+
+  const finishJoin = () => {
+    localStorage.removeItem('finanzas.pendingJoin');
+    setPendingJoin(null);
+  };
 
   const closeWelcome = () => {
     localStorage.setItem(WELCOME_SEEN_KEY, '1');
@@ -1546,7 +1564,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginScreen onLogin={handleLogin} isLoggingIn={isLoggingIn} loginError={loginError} />;
+    return <LoginScreen onLogin={handleLogin} isLoggingIn={isLoggingIn} loginError={loginError} invited={!!pendingJoin} />;
   }
 
   const renderTransactionRow = (t: Transaction, selectable: boolean) => (
@@ -2030,7 +2048,20 @@ export default function App() {
         />
       )}
       
-      {showWelcome && <WelcomeDialog onClose={closeWelcome} />}
+      {pendingJoin && (
+        <JoinGroupDialog
+          user={user}
+          groupId={pendingJoin}
+          onDismiss={finishJoin}
+          onDone={(result) => {
+            finishJoin();
+            goToTab('groups');
+            showToast(result === 'already' ? 'Ya sos parte de ese grupo.' : '¡Listo! Te sumaste al grupo.', 'success');
+          }}
+        />
+      )}
+
+      {showWelcome && !pendingJoin && <WelcomeDialog onClose={closeWelcome} />}
 
       {showCutoffDialog && (
         <CutoffDialog cutoff={cutoff} onSave={saveCutoff} onClose={() => setShowCutoffDialog(false)} />

@@ -31,10 +31,13 @@ export function LoginScreen({
   onLogin,
   isLoggingIn,
   loginError,
+  invited = false,
 }: {
   onLogin: () => void;
   isLoggingIn: boolean;
   loginError: string | null;
+  /** Entró con un link de invitación a un grupo. */
+  invited?: boolean;
 }) {
   return (
     <div className="min-h-screen bg-[#f4f5f7] dark:bg-zinc-950 lg:grid lg:grid-cols-2">
@@ -99,6 +102,12 @@ export function LoginScreen({
           <p className="mt-2 text-zinc-500 dark:text-zinc-400">
             Con tu cuenta de Google ves las mismas finanzas en la compu y en el celular, también con datos móviles.
           </p>
+
+          {invited && (
+            <p className="mt-5 text-sm text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 rounded-xl px-3 py-2">
+              Te invitaron a un grupo. Iniciá sesión y te preguntamos si querés sumarte.
+            </p>
+          )}
 
           {loginError && (
             <p role="alert" className="mt-5 text-sm text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl px-3 py-2">

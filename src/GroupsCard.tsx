@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { serverTimestamp } from 'firebase/firestore';
-import { ArrowRight, Check, ChevronRight, Plus, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, Copy, Link2, LogOut, Plus, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { formatTransactionDate, localIsoDate } from './dates';
 import {
   ME,
@@ -13,11 +13,20 @@ import {
   type GroupExpense,
 } from './groups';
 import { useGroups } from './useGroups';
+import { useSharedGroups } from './useSharedGroups';
+import {
+  addSharedExpense, createSharedGroup, deleteSharedExpense, deleteSharedGroup, leaveSharedGroup, setInviteOpen,
+  type ApiUser,
+} from './sharedGroupsApi';
+import {
+  canDeleteSharedExpense, fromViewId, inviteLink, toViewExpense, toViewGroup,
+  type SharedExpenseDoc, type SharedGroupDoc,
+} from './sharedGroups';
 
 type Persist = (path: string, data: Record<string, unknown>, mode?: 'set' | 'update') => Promise<void>;
 
 type Props = {
-  user: { uid: string } | null;
+  user: { uid: string; displayName?: string | null } | null;
   ready: boolean;
   persistSet: Persist;
   persistDelete: (path: string) => Promise<void>;
@@ -25,6 +34,18 @@ type Props = {
   expenseCategories: string[];
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 };
+
+// Lo que cambia entre un grupo personal (dentro de tu cuenta) y uno compartido (con otras cuentas).
+type GroupBackend = {
+  saveExpense: (expense: Pick<GroupExpense, 'kind' | 'description' | 'amount' | 'paidBy' | 'splitAmong' | 'date'>) => Promise<void>;
+  removeExpense: (id: string) => Promise<void>;
+  canRemove: (id: string) => boolean;
+  deleteGroup: () => Promise<void>;
+};
+
+type SharedInfo = { doc: SharedGroupDoc; expenses: SharedExpenseDoc[]; myUid: string };
+
+type GroupItem = { group: Group; expenses: GroupExpense[]; shared: SharedInfo | null };
 
 const card = 'bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6';
 const input =
@@ -58,20 +79,48 @@ function balanceText(value: number, formatCurrency: (value: number) => string) {
 export default function GroupsCard(props: Props) {
   const { user, ready, persistSet, formatCurrency, showToast } = props;
   const { groups, expenses } = useGroups(user, ready);
+  const { groups: sharedDocs, expensesByGroup } = useSharedGroups(user, ready);
   const [creating, setCreating] = useState(false);
+  const [shareMode, setShareMode] = useState(false);
   const [name, setName] = useState('');
   const [people, setPeople] = useState('');
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
 
-  const sortedGroups = useMemo(
-    () => [...groups].sort((a, b) => createdMs(b.createdAt) - createdMs(a.createdAt) || a.name.localeCompare(b.name)),
-    [groups]
-  );
-  const openGroup = groups.find((group) => group.id === openGroupId) ?? null;
+  const myUid = user?.uid ?? '';
+  const items = useMemo<GroupItem[]>(() => {
+    const personal = groups.map((group) => ({ group, expenses: expenses.filter((expense) => expense.groupId === group.id), shared: null }));
+    const shared = sharedDocs.map((doc) => {
+      const raw = expensesByGroup[doc.id] ?? [];
+      return {
+        group: toViewGroup(doc, myUid),
+        expenses: raw.map((expense) => toViewExpense(expense, myUid)),
+        shared: { doc, expenses: raw, myUid },
+      };
+    });
+    return [...personal, ...shared].sort(
+      (a, b) => createdMs(b.group.createdAt) - createdMs(a.group.createdAt) || a.group.name.localeCompare(b.group.name)
+    );
+  }, [groups, expenses, sharedDocs, expensesByGroup, myUid]);
+  const openItem = items.find((item) => item.group.id === openGroupId) ?? null;
 
   const createGroup = async () => {
     if (!user) return;
     const groupName = name.trim();
+    if (shareMode) {
+      if (!groupName) return;
+      try {
+        const id = await createSharedGroup(user as ApiUser, groupName);
+        setCreating(false);
+        setName('');
+        setShareMode(false);
+        setOpenGroupId(id);
+        showToast('Grupo creado. Copiá el link para invitar a los demás.');
+      } catch (error) {
+        console.error('Error creating shared group', error);
+        showToast('No se pudo crear el grupo. Probá de nuevo.', 'error');
+      }
+      return;
+    }
     const names = parseMemberNames(people);
     if (!groupName || names.length === 0) return;
     const id = crypto.randomUUID();
@@ -115,30 +164,60 @@ export default function GroupsCard(props: Props) {
           }}
           className="mb-4 space-y-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/40 p-3"
         >
+          <fieldset>
+            <legend className={label}>Tipo de grupo</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { value: false, title: 'Solo para mí', hint: 'Anotás los nombres vos' },
+                { value: true, title: 'Compartido', hint: 'Invitás con un link' },
+              ].map((option) => (
+                <button
+                  key={option.title}
+                  type="button"
+                  aria-pressed={shareMode === option.value}
+                  onClick={() => setShareMode(option.value)}
+                  className={`text-left rounded-xl border px-3 py-2 ${
+                    shareMode === option.value
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20'
+                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900'
+                  }`}
+                >
+                  <span className="block text-sm font-semibold text-zinc-900 dark:text-zinc-100">{option.title}</span>
+                  <span className="block text-xs text-zinc-500 dark:text-zinc-400">{option.hint}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <div>
             <label className={label} htmlFor="group-name">Nombre</label>
             <input id="group-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Casa, Viaje a Mendoza, Asado" className={input} />
           </div>
-          <div>
-            <label className={label} htmlFor="group-people">Con quiénes</label>
-            <input id="group-people" value={people} onChange={(event) => setPeople(event.target.value)} placeholder="Juan, Ana, Pedro" className={input} />
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Separalos con comas. Vos ya estás incluido.</p>
-          </div>
+          {shareMode ? (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Al crearlo te damos un link. Cada persona inicia sesión con su cuenta de Google y se suma sola; todos ven los gastos del grupo y cualquiera puede cargar uno.
+            </p>
+          ) : (
+            <div>
+              <label className={label} htmlFor="group-people">Con quiénes</label>
+              <input id="group-people" value={people} onChange={(event) => setPeople(event.target.value)} placeholder="Juan, Ana, Pedro" className={input} />
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Separalos con comas. Vos ya estás incluido.</p>
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setCreating(false)} className={secondary}>Cancelar</button>
-            <button type="submit" disabled={!name.trim() || parseMemberNames(people).length === 0} className={primary}>Crear grupo</button>
+            <button type="submit" disabled={!name.trim() || (!shareMode && parseMemberNames(people).length === 0)} className={primary}>Crear grupo</button>
           </div>
         </form>
       )}
 
-      {sortedGroups.length === 0 && !creating ? (
+      {items.length === 0 && !creating ? (
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           Dividí gastos con otros: los de la casa, un viaje con amigos o el asado del sábado. Anotás quién pagó y la app calcula quién le debe a quién.
         </p>
       ) : (
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {sortedGroups.map((group) => {
-            const balance = groupBalances(group, expenses.filter((expense) => expense.groupId === group.id))[ME] ?? 0;
+          {items.map(({ group, expenses: groupExpenses, shared }) => {
+            const balance = groupBalances(group, groupExpenses)[ME] ?? 0;
             const status = balanceText(balance, formatCurrency);
             return (
               <li key={group.id}>
@@ -148,7 +227,15 @@ export default function GroupsCard(props: Props) {
                   className="w-full py-3 flex items-center justify-between gap-3 text-left"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{group.name}</p>
+                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate flex items-center gap-1.5">
+                      <span className="truncate">{group.name}</span>
+                      {shared && (
+                        <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">
+                          <Link2 size={10} />
+                          Compartido
+                        </span>
+                      )}
+                    </p>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                       {group.members.map((member) => (member.id === ME ? 'Vos' : member.name)).join(', ')}
                     </p>
@@ -164,11 +251,12 @@ export default function GroupsCard(props: Props) {
         </ul>
       )}
 
-      {openGroup && (
+      {openItem && (
         <GroupDetail
           {...props}
-          group={openGroup}
-          expenses={expenses.filter((expense) => expense.groupId === openGroup.id)}
+          group={openItem.group}
+          expenses={openItem.expenses}
+          shared={openItem.shared}
           onClose={() => setOpenGroupId(null)}
         />
       )}
@@ -186,8 +274,11 @@ function GroupDetail({
   formatCurrency,
   expenseCategories,
   showToast,
-}: Props & { group: Group; expenses: GroupExpense[]; onClose: () => void }) {
-  const memberIds = group.members.map((member) => member.id);
+  shared,
+}: Props & { group: Group; expenses: GroupExpense[]; shared: SharedInfo | null; onClose: () => void }) {
+  // Quien ya se fue de un grupo compartido sigue en las cuentas, pero no se le pueden cargar gastos nuevos.
+  const activeMembers = group.members.filter((member) => !member.left);
+  const memberIds = activeMembers.map((member) => member.id);
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [paidBy, setPaidBy] = useState(ME);
@@ -199,6 +290,35 @@ function GroupDetail({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+
+  const myUid = shared?.myUid ?? user?.uid ?? '';
+  const isOwner = !!shared && shared.doc.ownerUid === myUid;
+  const backend: GroupBackend = shared
+    ? {
+        saveExpense: (expense) =>
+          addSharedExpense(user as ApiUser, group.id, {
+            ...expense,
+            paidBy: fromViewId(expense.paidBy, myUid),
+            splitAmong: expense.splitAmong.map((id) => fromViewId(id, myUid)),
+          }),
+        removeExpense: (id) => deleteSharedExpense(user as ApiUser, group.id, id),
+        canRemove: (id) => {
+          const found = shared.expenses.find((expense) => expense.id === id);
+          return !!found && canDeleteSharedExpense(found, shared.doc, myUid);
+        },
+        deleteGroup: () => deleteSharedGroup(user as ApiUser, group.id, shared.expenses.map((expense) => expense.id)),
+      }
+    : {
+        saveExpense: (expense) =>
+          persistSet(`users/${user!.uid}/groupExpenses/${crypto.randomUUID()}`, { groupId: group.id, ...expense, createdAt: serverTimestamp() }),
+        removeExpense: (id) => persistDelete(`users/${user!.uid}/groupExpenses/${id}`),
+        canRemove: () => true,
+        deleteGroup: async () => {
+          await Promise.all(expenses.map((expense) => persistDelete(`users/${user!.uid}/groupExpenses/${expense.id}`)));
+          await persistDelete(`users/${user!.uid}/groups/${group.id}`);
+        },
+      };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -227,19 +347,9 @@ function GroupDetail({
   const addExpense = async () => {
     if (!user || !(parsedAmount > 0) || splitAmong.length === 0 || !date) return;
     setBusy(true);
-    const id = crypto.randomUUID();
     const text = description.trim() || 'Gasto';
     try {
-      await persistSet(`users/${user.uid}/groupExpenses/${id}`, {
-        groupId: group.id,
-        kind: 'expense',
-        description: text,
-        amount: parsedAmount,
-        paidBy,
-        splitAmong,
-        date,
-        createdAt: serverTimestamp(),
-      });
+      await backend.saveExpense({ kind: 'expense', description: text, amount: parsedAmount, paidBy, splitAmong, date });
       const myPart = myShare({ amount: parsedAmount, splitAmong });
       if (addToMine && myPart > 0) {
         await persistSet(`users/${user.uid}/transactions/${crypto.randomUUID()}`, {
@@ -269,16 +379,7 @@ function GroupDetail({
   const markPaid = async (from: string, to: string, value: number) => {
     if (!user) return;
     try {
-      await persistSet(`users/${user.uid}/groupExpenses/${crypto.randomUUID()}`, {
-        groupId: group.id,
-        kind: 'payment',
-        description: 'Pago',
-        amount: value,
-        paidBy: from,
-        splitAmong: [to],
-        date: localIsoDate(),
-        createdAt: serverTimestamp(),
-      });
+      await backend.saveExpense({ kind: 'payment', description: 'Pago', amount: value, paidBy: from, splitAmong: [to], date: localIsoDate() });
       showToast(`Anotado: ${paymentText(group, from, to)} ${formatCurrency(value)}.`);
     } catch (error) {
       console.error('Error recording payment', error);
@@ -289,7 +390,7 @@ function GroupDetail({
   const removeExpense = async (id: string) => {
     if (!user) return;
     try {
-      await persistDelete(`users/${user.uid}/groupExpenses/${id}`);
+      await backend.removeExpense(id);
       setConfirmDeleteId(null);
     } catch (error) {
       console.error('Error deleting group expense', error);
@@ -317,13 +418,44 @@ function GroupDetail({
   const deleteGroup = async () => {
     if (!user) return;
     try {
-      await Promise.all(expenses.map((expense) => persistDelete(`users/${user.uid}/groupExpenses/${expense.id}`)));
-      await persistDelete(`users/${user.uid}/groups/${group.id}`);
+      await backend.deleteGroup();
       showToast(`Borré el grupo «${group.name}».`, 'info');
       onClose();
     } catch (error) {
       console.error('Error deleting group', error);
       showToast('No se pudo borrar el grupo. Probá de nuevo.', 'error');
+    }
+  };
+
+  const leaveGroup = async () => {
+    if (!user) return;
+    try {
+      await leaveSharedGroup(user as ApiUser, group.id);
+      showToast(`Saliste del grupo «${group.name}». Tus gastos quedan para que las cuentas sigan cerrando.`, 'info');
+      onClose();
+    } catch (error) {
+      console.error('Error leaving shared group', error);
+      showToast('No se pudo salir del grupo. Probá de nuevo.', 'error');
+    }
+  };
+
+  const copyLink = async () => {
+    const link = inviteLink(window.location.origin, group.id);
+    try {
+      await navigator.clipboard.writeText(link);
+      showToast('Link copiado. Pasáselo a quien quieras sumar.');
+    } catch {
+      showToast('No se pudo copiar solo. Seleccioná el link y copialo a mano.', 'info');
+    }
+  };
+
+  const toggleInvite = async () => {
+    if (!user || !shared) return;
+    try {
+      await setInviteOpen(user as ApiUser, group.id, !shared.doc.inviteOpen);
+    } catch (error) {
+      console.error('Error toggling invite', error);
+      showToast('No se pudo cambiar el link. Probá de nuevo.', 'error');
     }
   };
 
@@ -363,14 +495,14 @@ function GroupDetail({
                       <strong className="font-semibold">{memberName(group, debt.to)}</strong>
                       <span className="font-semibold">{formatCurrency(debt.amount)}</span>
                     </span>
-                    <button
+                    {!memberIds.includes(debt.from) || !memberIds.includes(debt.to) ? null : <button
                       type="button"
                       onClick={() => markPaid(debt.from, debt.to, debt.amount)}
                       className="shrink-0 inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
                     >
                       <Check size={12} />
                       Pagado
-                    </button>
+                    </button>}
                   </li>
                 ))}
               </ul>
@@ -400,7 +532,7 @@ function GroupDetail({
                 <div>
                   <label className={label} htmlFor="group-expense-payer">Pagó</label>
                   <select id="group-expense-payer" value={paidBy} onChange={(event) => setPaidBy(event.target.value)} className={input}>
-                    {group.members.map((member) => (
+                    {activeMembers.map((member) => (
                       <option key={member.id} value={member.id}>{memberName(group, member.id)}</option>
                     ))}
                   </select>
@@ -413,7 +545,7 @@ function GroupDetail({
               <fieldset>
                 <legend className={label}>Entre</legend>
                 <div className="flex flex-wrap gap-2">
-                  {group.members.map((member) => {
+                  {activeMembers.map((member) => {
                     const selected = splitAmong.includes(member.id);
                     return (
                       <button
@@ -479,7 +611,7 @@ function GroupDetail({
                         {formatTransactionDate(expense.date)}
                         {expense.kind === 'expense' &&
                           ` · Pagó ${memberName(group, expense.paidBy)} · ${
-                            expense.splitAmong.length === group.members.length ? 'entre todos' : `entre ${expense.splitAmong.length}`
+                            expense.splitAmong.length === activeMembers.length ? 'entre todos' : `entre ${expense.splitAmong.length}`
                           }`}
                       </p>
                     </div>
@@ -487,7 +619,7 @@ function GroupDetail({
                       <span className={`text-sm font-semibold ${expense.kind === 'payment' ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
                         {formatCurrency(expense.amount)}
                       </span>
-                      {confirmDeleteId === expense.id ? (
+                      {!backend.canRemove(expense.id) ? null : confirmDeleteId === expense.id ? (
                         <>
                           <button type="button" onClick={() => setConfirmDeleteId(null)} className="text-xs px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800">No</button>
                           <button type="button" onClick={() => removeExpense(expense.id)} className="text-xs px-2 py-1 rounded-lg bg-rose-600 text-white">Borrar</button>
@@ -524,7 +656,7 @@ function GroupDetail({
                 );
               })}
             </ul>
-            <form
+            {!shared && <form
               onSubmit={(event) => {
                 event.preventDefault();
                 addMember();
@@ -535,13 +667,62 @@ function GroupDetail({
               <button type="submit" disabled={!newMember.trim()} aria-label="Agregar persona" className={`${secondary} shrink-0 inline-flex items-center gap-1`}>
                 <UserPlus size={14} />
               </button>
-            </form>
+            </form>}
           </section>
 
-          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
-            {confirmDeleteGroup ? (
+          {shared && (
+            <section aria-label="Invitar" className="space-y-2">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Invitar con un link</h4>
+              {shared.doc.inviteOpen ? (
+                <>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Quien abra el link e inicie sesión con su cuenta de Google se suma al grupo y ve los gastos y los nombres de todos.
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      readOnly
+                      aria-label="Link de invitación"
+                      value={inviteLink(window.location.origin, group.id)}
+                      onFocus={(event) => event.currentTarget.select()}
+                      className={`${input} min-w-0 flex-1 text-xs`}
+                    />
+                    <button type="button" onClick={copyLink} className={`${secondary} shrink-0 inline-flex items-center gap-1`}>
+                      <Copy size={14} />
+                      Copiar
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">El link está cerrado: nadie más puede sumarse.</p>
+              )}
+              {isOwner && (
+                <button type="button" onClick={toggleInvite} className="text-xs font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 underline">
+                  {shared.doc.inviteOpen ? 'Cerrar el link' : 'Volver a abrir el link'}
+                </button>
+              )}
+            </section>
+          )}
+
+          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-3">
+            {shared && !isOwner && (
+              confirmLeave ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm text-zinc-600 dark:text-zinc-300 mr-auto">¿Salir del grupo? Tus gastos quedan para que las cuentas sigan cerrando.</span>
+                  <button type="button" onClick={() => setConfirmLeave(false)} className={secondary}>No</button>
+                  <button type="button" onClick={leaveGroup} className="text-sm font-medium px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white">Sí, salir</button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setConfirmLeave(true)} className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400">
+                  <LogOut size={12} />
+                  Salir del grupo
+                </button>
+              )
+            )}
+            {(!shared || isOwner) && (confirmDeleteGroup ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm text-zinc-600 dark:text-zinc-300 mr-auto">¿Borrar el grupo y todos sus movimientos? Tus gastos personales no se tocan.</span>
+                <span className="text-sm text-zinc-600 dark:text-zinc-300 mr-auto">
+                  {shared ? '¿Borrar el grupo y todos sus movimientos para todos los miembros? Los gastos personales de cada uno no se tocan.' : '¿Borrar el grupo y todos sus movimientos? Tus gastos personales no se tocan.'}
+                </span>
                 <button type="button" onClick={() => setConfirmDeleteGroup(false)} className={secondary}>No</button>
                 <button type="button" onClick={deleteGroup} className="text-sm font-medium px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white">Sí, borrar</button>
               </div>
@@ -549,7 +730,7 @@ function GroupDetail({
               <button type="button" onClick={() => setConfirmDeleteGroup(true)} className="text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400">
                 Borrar grupo
               </button>
-            )}
+            ))}
           </div>
         </div>
       </div>
