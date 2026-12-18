@@ -1840,7 +1840,7 @@ export default function App() {
 
   const renderTransactionRow = (t: Transaction, selectable: boolean) => (
                     <div key={t.id} className={`p-4 sm:px-6 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors flex items-center justify-between gap-3 group ${selectedTransactionIds.includes(t.id) ? 'bg-zinc-50 dark:bg-zinc-800/30' : ''}`}>
-                      <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
+                      <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0 sm:group-hover:pr-[76px] sm:group-focus-within:pr-[76px]">
                         {selectable && (
                           <input
                             type="checkbox"
@@ -1855,15 +1855,20 @@ export default function App() {
                         <div className="min-w-0">
                           <p className="font-medium text-zinc-900 dark:text-zinc-100 truncate">{t.category}</p>
                           <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 text-sm text-zinc-500 dark:text-zinc-400 mt-0.5 min-w-0">
-                            <span className="truncate">{t.description}</span>
-                            <span className="hidden sm:inline shrink-0">•</span>
+                            {t.description?.trim() && (
+                              <>
+                                <span className="truncate">{t.description}</span>
+                                <span className="hidden sm:inline shrink-0">•</span>
+                              </>
+                            )}
                             <span className="whitespace-nowrap shrink-0">{formatTransactionDate(t.date)}</span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-col items-end sm:flex-row sm:items-center gap-1 sm:gap-4 shrink-0">
-                        <span className={`font-medium whitespace-nowrap ${
+                      {/* On a computer the amount sits at the right edge; on hover it slides left to make room for the buttons. */}
+                      <div className="relative flex flex-col items-end sm:flex-row sm:items-center gap-1 shrink-0">
+                        <span className={`font-medium whitespace-nowrap sm:transition-transform sm:group-hover:-translate-x-[76px] sm:group-focus-within:-translate-x-[76px] ${
                           t.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' :
                           t.type === 'expense' ? 'text-red-600 dark:text-red-400' :
                           t.type === 'saving' ? 'text-violet-600 dark:text-violet-400' :
@@ -1880,7 +1885,7 @@ export default function App() {
                             }
                           })()}
                         </span>
-                        <div className="flex sm:opacity-0 sm:group-hover:opacity-100 transition-all sm:focus-within:opacity-100">
+                        <div className="flex sm:absolute sm:right-0 sm:top-1/2 sm:-translate-y-1/2 sm:opacity-0 sm:pointer-events-none sm:group-hover:opacity-100 sm:group-hover:pointer-events-auto sm:focus-within:opacity-100 sm:focus-within:pointer-events-auto transition-opacity">
                           <button
                             onClick={() => handleEdit(t)}
                             className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-all"
