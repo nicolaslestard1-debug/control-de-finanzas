@@ -21,12 +21,14 @@ import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import TopCategoriesCard from './TopCategoriesCard';
 import BudgetsCard from './BudgetsCard';
 import { cleanLimits, type BudgetLimits } from './budgets';
+import SuggestedFixedCard from './SuggestedFixedCard';
+import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from './recurringSuggestions';
 import { MovementAvatar } from './MovementAvatar';
 import { categoryOptions, matchesCategory, type CategoryFilter } from './historyFilter';
 import { LoginScreen } from './LoginScreen';
 import { AnalysisSummary } from './AnalysisSummary';
 import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
-import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
+import { automaticDescription, automaticDuplicateIds, calendarMonth, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 import { FinancialAnalysis } from './FinancialAnalysis';
 import { PeriodFilter } from './PeriodFilter';
@@ -210,6 +212,7 @@ export default function App() {
   // Google Sheets state
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [budgetLimits, setBudgetLimits] = useState<BudgetLimits>({});
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   // Tailwind's lg breakpoint: the budgets card sits in the side column there and in the main column on phones.
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
@@ -399,6 +402,7 @@ export default function App() {
       setTransactions([]);
       setCustomCategories({ expense: [], income: [], refund: [], saving: [] });
       setBudgetLimits({});
+      setDismissedSuggestions([]);
       return;
     }
 
@@ -410,6 +414,7 @@ export default function App() {
         setTransactions(txs);
         setCustomCategories(local.customCategories);
         setBudgetLimits(cleanLimits(local.budgets?.limits));
+        setDismissedSuggestions(cleanDismissed(local.suggestions?.dismissedRecurring));
         if (local.sheets) {
           setSheetConfig({
             id: String(local.sheets.id || ''),
@@ -502,11 +507,19 @@ export default function App() {
       console.error('Error reading budgets:', error);
     });
 
+    const suggestionsPath = `users/${user.uid}/settings/suggestions`;
+    const unsubscribeSuggestions = onSnapshot(doc(db, suggestionsPath), (docSnap) => {
+      setDismissedSuggestions(docSnap.exists() ? cleanDismissed(docSnap.data().dismissedRecurring) : []);
+    }, (error) => {
+      console.error('Error reading suggestions:', error);
+    });
+
     return () => {
       unsubscribeTx();
       unsubscribeCat();
       unsubscribeSheet();
       unsubscribeBudgets();
+      unsubscribeSuggestions();
     };
   }, [user, isAuthReady]);
 
@@ -863,6 +876,62 @@ export default function App() {
       console.error('Budgets save error', error);
       showToast('No se pudieron guardar los presupuestos. Intentá de nuevo.', 'error');
       return false;
+    }
+  };
+
+  const fixedSuggestions = useMemo(
+    () => (activeTab === 'fixed' ? recurringSuggestions(transactions, recurringRules, dismissedSuggestions) : []),
+    [activeTab, transactions, recurringRules, dismissedSuggestions],
+  );
+  const nextMonthLabel = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString('es-AR', { month: 'long' });
+  }, []);
+
+  // Only writes the one suggestions document (the list of "No es fijo").
+  const saveDismissed = async (keys: string[]) => {
+    if (!user) return;
+    await persistSet(`users/${user.uid}/settings/suggestions`, { dismissedRecurring: keys, updatedAt: serverTimestamp() });
+  };
+
+  const dismissSuggestion = async (suggestion: RecurringSuggestion) => {
+    const previous = dismissedSuggestions;
+    try {
+      await saveDismissed(cleanDismissed([...previous, suggestion.key]));
+      showToast(`Listo, no vamos a sugerir «${suggestion.description}» de nuevo.`, 'info', {
+        label: 'Deshacer',
+        onClick: () => { void saveDismissed(previous).catch(() => showToast('No se pudo deshacer. Intentá de nuevo.', 'error')); },
+      });
+    } catch (error) {
+      console.error('Dismiss suggestion error', error);
+      showToast('No se pudo guardar. Intentá de nuevo.', 'error');
+    }
+  };
+
+  // Creates a Fijo exactly like ticking "Se repite"; the first automatic charge is next month.
+  const addSuggestionAsFixed = async (suggestion: RecurringSuggestion) => {
+    if (!user) return;
+    const ruleId = crypto.randomUUID();
+    const rulePath = `users/${user.uid}/recurringTransactions/${ruleId}`;
+    try {
+      await persistSet(rulePath, {
+        userId: user.uid,
+        type: 'expense',
+        amount: suggestion.amount,
+        category: suggestion.category,
+        description: suggestion.description,
+        dayOfMonth: suggestion.dayOfMonth,
+        lastProcessedMonth: calendarMonth(new Date()),
+        active: true,
+        createdAt: serverTimestamp(),
+      });
+      showToast(`«${suggestion.description}» quedó en Fijos. Se carga solo desde ${nextMonthLabel}.`, 'success', {
+        label: 'Deshacer',
+        onClick: () => { void persistDelete(rulePath).catch(() => showToast('No se pudo deshacer. Intentá de nuevo.', 'error')); },
+      });
+    } catch (error) {
+      console.error('Add suggestion error', error);
+      showToast('No se pudo agregar a Fijos. Intentá de nuevo.', 'error');
     }
   };
 
@@ -1303,7 +1372,7 @@ export default function App() {
       const { groups, groupExpenses } = await loadGroupsForBackup(user);
       const now = new Date();
       const backup = buildBackup(
-        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, groups, groupExpenses },
+        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, dismissedSuggestions, groups, groupExpenses },
         now
       );
       downloadBackup(backup, backupFileName(now));
@@ -2715,6 +2784,13 @@ export default function App() {
 
         {activeTab === 'fixed' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <SuggestedFixedCard
+              suggestions={fixedSuggestions}
+              nextMonthLabel={nextMonthLabel}
+              formatCurrency={formatCurrency}
+              onAdd={addSuggestionAsFixed}
+              onDismiss={dismissSuggestion}
+            />
             <UpcomingPaymentsCard rules={recurringRules} formatCurrency={formatCurrency} />
 
             <RecurringRulesCard

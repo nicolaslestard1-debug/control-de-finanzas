@@ -14,6 +14,7 @@ describe('backup', () => {
         recurring: [{ id: 'r' }],
         customCategories: { expense: ['Gym'] },
         budgets: { Comida: 300000 },
+        dismissedSuggestions: ['spotify'],
         groups: [],
         groupExpenses: [],
       },
