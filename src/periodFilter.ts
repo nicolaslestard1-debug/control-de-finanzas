@@ -1,4 +1,4 @@
-export type TimeFilter = 'all' | 'year' | 'month' | 'week' | 'custom';
+export type TimeFilter = 'all' | 'year' | 'month' | 'week' | 'custom' | 'cycle';
 
 export type PinnedPeriod = { start: string; end: string };
 

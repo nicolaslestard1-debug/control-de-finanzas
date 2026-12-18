@@ -119,7 +119,7 @@ export function seriesEndMonth(
   endDate: string,
   now = new Date(),
 ): string {
-  if (timeFilter === 'custom' && parseIsoDate(endDate)) return endDate.slice(0, 7);
+  if ((timeFilter === 'custom' || timeFilter === 'cycle') && parseIsoDate(endDate)) return endDate.slice(0, 7);
   return localIsoDate(now).slice(0, 7);
 }
 

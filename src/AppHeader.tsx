@@ -2,7 +2,7 @@ import React from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ChevronDown, CreditCard, Download, ExternalLink, FileSpreadsheet, House, LogOut, Moon, PieChart as PieChartIcon, Plus, ReceiptText, RefreshCw, Repeat, Settings, Sun, Users, Wallet, WifiOff } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { PeriodFilter } from './PeriodFilter';
+import { PeriodFilter, type CycleControls } from './PeriodFilter';
 import { isLocalUser } from './localStore';
 import { formatPeriodLabel, type TimeFilter } from './periodFilter';
 import type { SheetConfig } from './useGoogleSheets';
@@ -26,6 +26,7 @@ export interface AppHeaderProps {
   setIsDarkMode: (v: boolean) => void;
   timeFilter: TimeFilter;
   setTimeFilter: (v: TimeFilter) => void;
+  cycle: CycleControls;
   startDate: string;
   setStartDate: (v: string) => void;
   endDate: string;
@@ -53,7 +54,7 @@ export interface AppHeaderProps {
 }
 
 export function AppHeader({
-  user, accessUrls, activeTab, goToTab, isDarkMode, setIsDarkMode, timeFilter, setTimeFilter,
+  user, accessUrls, activeTab, goToTab, isDarkMode, setIsDarkMode, timeFilter, setTimeFilter, cycle,
   startDate, setStartDate, endDate, setEndDate, rangeInvalid, isPinned, pinnedPeriod, pinPeriod,
   unpinPeriod, restorePinnedPeriod, openAddSheet, showExportDropdown, setShowExportDropdown,
   exportToCSV, exportToExcel, exportBackup, sheetConfig, isSyncingSheets, syncToGoogleSheets,
@@ -88,6 +89,7 @@ export function AppHeader({
             </button>
             <PeriodFilter
               className="hidden md:flex"
+              cycle={cycle}
               timeFilter={timeFilter}
               onTimeFilter={setTimeFilter}
               startDate={startDate}

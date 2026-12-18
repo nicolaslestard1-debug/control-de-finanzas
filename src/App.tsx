@@ -23,6 +23,8 @@ import TopCategoriesCard from './TopCategoriesCard';
 import BudgetsCard from './BudgetsCard';
 import { cleanLimits, type BudgetLimits } from './budgets';
 import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from './recurringSuggestions';
+import { CutoffDialog } from './CutoffDialog';
+import { NATURAL_CUTOFF, SPANS, cleanCutoff, cleanSpan, currentCycleKey, describeCutoff, previousSelection, rangeCaption, selectionLabel, selectionRange, shiftKey, type Cutoff, type Span } from './cycles';
 import { AppHeader, APP_TABS, type AppTab } from './AppHeader';
 import { TransactionRow } from './TransactionRow';
 import { StatCard, type StatCardProps } from './StatCard';
@@ -170,6 +172,10 @@ export default function App() {
   // Google Sheets state
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [budgetLimits, setBudgetLimits] = useState<BudgetLimits>({});
+  const [cutoff, setCutoff] = useState<Cutoff>(NATURAL_CUTOFF);
+  const [cycleEnd, setCycleEnd] = useState(() => currentCycleKey(NATURAL_CUTOFF));
+  const [cycleSpan, setCycleSpan] = useState<Span>(1);
+  const [showCutoffDialog, setShowCutoffDialog] = useState(false);
   const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   const [showMonthSummary, setShowMonthSummary] = useState(false);
   // Tailwind's lg breakpoint: the budgets card sits in the side column there and in the main column on phones.
@@ -369,12 +375,18 @@ export default function App() {
     return () => unsubscribe();
   }, [runningLocally, showToast]);
 
+  // Corte de mes guardado en la cuenta. Solo actualiza si cambió, para no mover el período elegido.
+  const applyLoadedCutoff = (next: Cutoff) => {
+    setCutoff((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  };
+
   // Data Fetching
   useEffect(() => {
     if (!isAuthReady || !user) {
       setTransactions([]);
       setCustomCategories({ expense: [], income: [], refund: [], saving: [] });
       setBudgetLimits({});
+      setCutoff(NATURAL_CUTOFF);
       setDismissedSuggestions([]);
       return;
     }
@@ -387,6 +399,7 @@ export default function App() {
         setTransactions(txs);
         setCustomCategories(local.customCategories);
         setBudgetLimits(cleanLimits(local.budgets?.limits));
+        applyLoadedCutoff(cleanCutoff(local.period?.cutoff));
         setDismissedSuggestions(cleanDismissed(local.suggestions?.dismissedRecurring));
         if (local.sheets) {
           setSheetConfig({
@@ -480,6 +493,13 @@ export default function App() {
       console.error('Error reading budgets:', error);
     });
 
+    const periodPath = `users/${user.uid}/settings/period`;
+    const unsubscribePeriod = onSnapshot(doc(db, periodPath), (docSnap) => {
+      applyLoadedCutoff(docSnap.exists() ? cleanCutoff(docSnap.data().cutoff) : NATURAL_CUTOFF);
+    }, (error) => {
+      console.error('Error reading period setting:', error);
+    });
+
     const suggestionsPath = `users/${user.uid}/settings/suggestions`;
     const unsubscribeSuggestions = onSnapshot(doc(db, suggestionsPath), (docSnap) => {
       setDismissedSuggestions(docSnap.exists() ? cleanDismissed(docSnap.data().dismissedRecurring) : []);
@@ -492,6 +512,7 @@ export default function App() {
       unsubscribeCat();
       unsubscribeSheet();
       unsubscribeBudgets();
+      unsubscribePeriod();
       unsubscribeSuggestions();
     };
   }, [user, isAuthReady]);
@@ -1325,7 +1346,7 @@ export default function App() {
       const { groups, groupExpenses } = await loadGroupsForBackup(user);
       const now = new Date();
       const backup = buildBackup(
-        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, dismissedSuggestions, groups, groupExpenses },
+        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, periodCutoff: cutoff, dismissedSuggestions, groups, groupExpenses },
         now
       );
       downloadBackup(backup, backupFileName(now));
@@ -1394,7 +1415,7 @@ export default function App() {
   }, [expandedBox, filteredTransactions, boxBreakdown]);
 
   const rangeInvalid = timeFilter === 'custom' && isRangeInvalid(startDate, endDate);
-  const activePeriodLabel = formatPeriodLabel(timeFilter, startDate, endDate);
+  const activePeriodLabel = timeFilter === 'cycle' ? selectionLabel(cycleEnd, cycleSpan) : formatPeriodLabel(timeFilter, startDate, endDate);
 
   // Análisis: totals of the period, the same stretch just before it, and the last 6 months.
   // The search box applies here too, so the numbers match the list.
@@ -1404,14 +1425,14 @@ export default function App() {
     const matches = (t: Transaction) =>
       !search || t.category.toLowerCase().includes(search) || t.description.toLowerCase().includes(search);
     const searched = search ? transactions.filter(matches) : transactions;
-    const prevRange = previousPeriod(timeFilter, startDate, endDate);
+    const prevRange = timeFilter === 'cycle' ? previousSelection(cycleEnd, cycleSpan, cutoff) : previousPeriod(timeFilter, startDate, endDate);
     return {
       current: sumTotals(search ? timeFilteredTransactions.filter(matches) : timeFilteredTransactions),
       previous: prevRange ? sumTotals(searched.filter((t) => inRange(t.date, prevRange.start, prevRange.end))) : null,
       compareLabel: prevRange?.label ?? (timeFilter === 'all' ? 'Todo el historial' : 'Sin período para comparar'),
       months: monthlySeries(searched, seriesEndMonth(timeFilter, endDate), 6),
     };
-  }, [activeTab, searchTerm, transactions, timeFilteredTransactions, timeFilter, startDate, endDate]);
+  }, [activeTab, searchTerm, transactions, timeFilteredTransactions, timeFilter, startDate, endDate, cycleEnd, cycleSpan, cutoff]);
   const isPinned = !!(
     pinnedPeriod &&
     timeFilter === 'custom' &&
@@ -1441,6 +1462,58 @@ export default function App() {
     setTimeFilter('custom');
     setStartDate(pinnedPeriod.start);
     setEndDate(pinnedPeriod.end);
+  };
+
+  // Ver los meses con nombre: calcula las fechas de la selección y las deja en el filtro de siempre.
+  const applyCycle = (endKey: string, span: Span, cut: Cutoff = cutoff) => {
+    const range = selectionRange(endKey, span, cut);
+    setCycleEnd(endKey);
+    setCycleSpan(span);
+    setStartDate(range.start);
+    setEndDate(range.end);
+    setTimeFilter('cycle');
+  };
+
+  useEffect(() => {
+    if (timeFilter === 'cycle') applyCycle(currentCycleKey(cutoff), cycleSpan, cutoff);
+    // Solo cuando cambia el corte guardado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cutoff]);
+
+  const handleTimeFilter = (value: TimeFilter) => {
+    if (value === 'cycle') {
+      applyCycle(currentCycleKey(cutoff), cycleSpan);
+      return;
+    }
+    setTimeFilter(value);
+  };
+
+  const saveCutoff = async (next: Cutoff): Promise<boolean> => {
+    if (!user) return false;
+    try {
+      await persistSet(`users/${user.uid}/settings/period`, { cutoff: next, updatedAt: serverTimestamp() });
+      setCutoff(next);
+      showToast('Corte de mes guardado.', 'success');
+      return true;
+    } catch (error) {
+      console.error('Period setting save error', error);
+      showToast('No se pudo guardar el corte de mes. Intentá de nuevo.', 'error');
+      return false;
+    }
+  };
+
+  const currentKey = currentCycleKey(cutoff);
+  const cycleControls = {
+    label: selectionLabel(cycleEnd, cycleSpan),
+    caption: rangeCaption(startDate, endDate),
+    cutoffText: describeCutoff(cutoff),
+    span: cycleSpan,
+    spans: SPANS,
+    onSpan: (n: number) => applyCycle(cycleEnd, cleanSpan(n)),
+    onPrev: () => applyCycle(shiftKey(cycleEnd, -1), cycleSpan),
+    onNext: () => applyCycle(shiftKey(cycleEnd, 1), cycleSpan),
+    canNext: cycleEnd < currentKey,
+    onEditCutoff: () => setShowCutoffDialog(true),
   };
 
   if (!isAuthReady) {
@@ -1482,7 +1555,7 @@ export default function App() {
       <AppHeader
         user={user} accessUrls={accessUrls} activeTab={activeTab} goToTab={goToTab}
         isDarkMode={isDarkMode} setIsDarkMode={setIsDarkMode}
-        timeFilter={timeFilter} setTimeFilter={setTimeFilter}
+        timeFilter={timeFilter} setTimeFilter={handleTimeFilter} cycle={cycleControls}
         startDate={startDate} setStartDate={setStartDate} endDate={endDate} setEndDate={setEndDate}
         rangeInvalid={rangeInvalid} isPinned={isPinned} pinnedPeriod={pinnedPeriod}
         pinPeriod={pinPeriod} unpinPeriod={unpinPeriod} restorePinnedPeriod={restorePinnedPeriod}
@@ -1512,8 +1585,9 @@ export default function App() {
           <div className="md:hidden">
             <PeriodFilter
               stacked
+              cycle={cycleControls}
               timeFilter={timeFilter}
-              onTimeFilter={setTimeFilter}
+              onTimeFilter={handleTimeFilter}
               startDate={startDate}
               endDate={endDate}
               onStartDate={setStartDate}
@@ -1935,6 +2009,10 @@ export default function App() {
         />
       )}
       
+      {showCutoffDialog && (
+        <CutoffDialog cutoff={cutoff} onSave={saveCutoff} onClose={() => setShowCutoffDialog(false)} />
+      )}
+
       {showSheetsModal && (
         <SheetsModal
           sheetConfig={sheetConfig}
