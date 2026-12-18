@@ -3,7 +3,7 @@ import {
   Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, Trash2, Wallet,
   Calendar, Tag, AlignLeft, X, Download, PiggyBank, BarChart3,
   PieChart as PieChartIcon,   Filter, LogOut, Moon, Sun,
-  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff, House, ReceiptText, Repeat, Users, ChevronRight, type LucideIcon
+  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff, House, ReceiptText, Repeat, Users, ChevronRight, Share2, type LucideIcon
 } from 'lucide-react';
 import { auth, db, googleProvider } from './firebase';
 import { signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, User, GoogleAuthProvider, browserPopupRedirectResolver } from 'firebase/auth';
@@ -36,6 +36,7 @@ import { RecurringRulesCard } from './RecurringRulesCard';
 import { DEFAULT_CATEGORIES, getGroupedCategory, sortCategories, topCategories, type Transaction, type TransactionType } from './categories';
 
 const MonthlyEvolutionChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.MonthlyEvolutionChart })));
+const ShareSummaryDialog = lazy(() => import('./ShareSummaryDialog'));
 const DistributionBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.DistributionBarChart })));
 
 const ChartFallback = () => (
@@ -213,6 +214,7 @@ export default function App() {
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [budgetLimits, setBudgetLimits] = useState<BudgetLimits>({});
   const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
+  const [showMonthSummary, setShowMonthSummary] = useState(false);
   // Tailwind's lg breakpoint: the budgets card sits in the side column there and in the main column on phones.
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
@@ -2824,6 +2826,20 @@ export default function App() {
 
         {activeTab === 'analysis' && (
           <>
+            <div className="flex items-center justify-between gap-3 rounded-3xl border border-emerald-200/70 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-5 py-3 sm:py-4">
+              <div className="min-w-0">
+                <p className="font-semibold text-emerald-900 dark:text-emerald-100">Resumen del mes</p>
+                <p className="hidden sm:block text-sm text-emerald-800/80 dark:text-emerald-200/70">Una imagen o texto con lo principal, para mandar por WhatsApp.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMonthSummary(true)}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white"
+              >
+                <Share2 size={16} />
+                Compartir
+              </button>
+            </div>
             {filteredTransactions.length === 0 && (
               <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
                 <p className="font-medium text-zinc-900 dark:text-zinc-100 mb-1">No hay movimientos para analizar</p>
@@ -2946,6 +2962,17 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {showMonthSummary && (
+        <Suspense fallback={null}>
+          <ShareSummaryDialog
+            transactions={transactions}
+            limits={budgetLimits}
+            onClose={() => setShowMonthSummary(false)}
+            showToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {isAddOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4" onClick={closeAddSheet}>
