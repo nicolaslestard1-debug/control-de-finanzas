@@ -19,6 +19,8 @@ import QuickAddCard from './QuickAddCard';
 import type { QuickItem, QuickType } from './quickEntry';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import TopCategoriesCard from './TopCategoriesCard';
+import BudgetsCard from './BudgetsCard';
+import { cleanLimits, type BudgetLimits } from './budgets';
 import { MovementAvatar } from './MovementAvatar';
 import { categoryOptions, matchesCategory, type CategoryFilter } from './historyFilter';
 import { LoginScreen } from './LoginScreen';
@@ -207,6 +209,15 @@ export default function App() {
 
   // Google Sheets state
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
+  const [budgetLimits, setBudgetLimits] = useState<BudgetLimits>({});
+  // Tailwind's lg breakpoint: the budgets card sits in the side column there and in the main column on phones.
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsDesktop(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
   const [sheetConfig, setSheetConfig] = useState<{ id: string; url: string; lastSynced: string | null; customTabName?: string } | null>(null);
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [isSavingConfig, setIsSavingConfig] = useState(false);
@@ -387,6 +398,7 @@ export default function App() {
     if (!isAuthReady || !user) {
       setTransactions([]);
       setCustomCategories({ expense: [], income: [], refund: [], saving: [] });
+      setBudgetLimits({});
       return;
     }
 
@@ -397,6 +409,7 @@ export default function App() {
         txs.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
         setTransactions(txs);
         setCustomCategories(local.customCategories);
+        setBudgetLimits(cleanLimits(local.budgets?.limits));
         if (local.sheets) {
           setSheetConfig({
             id: String(local.sheets.id || ''),
@@ -482,10 +495,18 @@ export default function App() {
       console.error("Error reading sheets config:", error);
     });
 
+    const budgetsPath = `users/${user.uid}/settings/budgets`;
+    const unsubscribeBudgets = onSnapshot(doc(db, budgetsPath), (docSnap) => {
+      setBudgetLimits(docSnap.exists() ? cleanLimits(docSnap.data().limits) : {});
+    }, (error) => {
+      console.error('Error reading budgets:', error);
+    });
+
     return () => {
       unsubscribeTx();
       unsubscribeCat();
       unsubscribeSheet();
+      unsubscribeBudgets();
     };
   }, [user, isAuthReady]);
 
@@ -829,6 +850,20 @@ export default function App() {
   const recurringCategoryOptions = (ruleType: string) => {
     const key = ruleType as TransactionType;
     return sortCategories([...(DEFAULT_CATEGORIES[key] || []), ...(customCategories[key] || [])]);
+  };
+
+  // Only writes the one budgets document; movements are just read to show progress.
+  const saveBudgets = async (limits: BudgetLimits): Promise<boolean> => {
+    if (!user) return false;
+    try {
+      await persistSet(`users/${user.uid}/settings/budgets`, { limits: cleanLimits(limits), updatedAt: serverTimestamp() });
+      showToast('Presupuestos guardados.', 'success');
+      return true;
+    } catch (error) {
+      console.error('Budgets save error', error);
+      showToast('No se pudieron guardar los presupuestos. Intentá de nuevo.', 'error');
+      return false;
+    }
   };
 
   const saveQuickItems = async (items: QuickItem[], quickDate: string): Promise<boolean> => {
@@ -1268,7 +1303,7 @@ export default function App() {
       const { groups, groupExpenses } = await loadGroupsForBackup(user);
       const now = new Date();
       const backup = buildBackup(
-        { transactions, recurring: recurringRules, customCategories, groups, groupExpenses },
+        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, groups, groupExpenses },
         now
       );
       downloadBackup(backup, backupFileName(now));
@@ -2479,6 +2514,15 @@ export default function App() {
               formatCurrency={formatCurrency}
             />
 
+            {!isDesktop && (
+              <BudgetsCard
+                limits={budgetLimits}
+                transactions={transactions}
+                expenseCategories={recurringCategoryOptions('expense')}
+                onSave={saveBudgets}
+              />
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
               <section aria-label="Últimos movimientos" className="lg:col-span-2 bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 overflow-hidden">
                 <div className="px-5 sm:px-6 py-4 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800">
@@ -2505,6 +2549,14 @@ export default function App() {
                 )}
               </section>
               <aside className="hidden lg:flex flex-col gap-6" aria-label="Resumen al costado">
+                {isDesktop && (
+                  <BudgetsCard
+                    limits={budgetLimits}
+                    transactions={transactions}
+                    expenseCategories={recurringCategoryOptions('expense')}
+                    onSave={saveBudgets}
+                  />
+                )}
                 <UpcomingPaymentsCard rules={recurringRules} formatCurrency={formatCurrency} />
                 <TopCategoriesCard
                   items={topExpenseCategories.items}
