@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useState, useEffect, useMemo, useCallback, useRe
 import { 
   Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, Trash2, Wallet,
   Calendar, Tag, AlignLeft, X, Download, PiggyBank, BarChart3,
-  PieChart as PieChartIcon,   Filter, LogOut, LogIn, Moon, Sun,
+  PieChart as PieChartIcon,   Filter, LogOut, Moon, Sun,
   Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff, House, ReceiptText, Repeat, Users, ChevronRight, type LucideIcon
 } from 'lucide-react';
 import { auth, db, googleProvider } from './firebase';
@@ -20,6 +20,7 @@ import type { QuickItem, QuickType } from './quickEntry';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import TopCategoriesCard from './TopCategoriesCard';
 import { MovementAvatar } from './MovementAvatar';
+import { LoginScreen } from './LoginScreen';
 import { AnalysisSummary } from './AnalysisSummary';
 import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
 import { automaticDescription, automaticDuplicateIds, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
@@ -1834,28 +1835,7 @@ export default function App() {
   }
 
   if (!user) {
-    return (
-      <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 flex flex-col items-center justify-center p-4">
-        <div className="bg-white dark:bg-zinc-900 p-8 rounded-3xl shadow-sm border border-zinc-200 dark:border-zinc-800 max-w-md w-full text-center">
-          <div className="bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 p-4 rounded-2xl inline-block mb-6">
-            <Wallet size={32} />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 mb-2">Control de Finanzas</h1>
-          <p className="text-zinc-500 dark:text-zinc-400 mb-6">Entrá con Google para ver las mismas finanzas en la computadora y el celular, también con datos móviles.</p>
-          {loginError && (
-            <p className="text-sm text-rose-500 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl px-3 py-2 mb-4">{loginError}</p>
-          )}
-          <button
-            onClick={handleLogin}
-            disabled={isLoggingIn}
-            className="w-full flex items-center justify-center gap-3 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-3 px-4 rounded-xl hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors font-medium disabled:opacity-60"
-          >
-            <LogIn size={18} />
-            {isLoggingIn ? 'Conectando…' : 'Continuar con Google'}
-          </button>
-        </div>
-      </div>
-    );
+    return <LoginScreen onLogin={handleLogin} isLoggingIn={isLoggingIn} loginError={loginError} />;
   }
 
   const renderTransactionRow = (t: Transaction, selectable: boolean) => (
