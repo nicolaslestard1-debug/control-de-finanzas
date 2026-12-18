@@ -26,6 +26,9 @@ import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from '
 import { CutoffDialog } from './CutoffDialog';
 import { WelcomeDialog, WELCOME_SEEN_KEY } from './WelcomeDialog';
 import { JoinGroupDialog } from './JoinGroupDialog';
+import { RestoreBackupDialog } from './RestoreBackupDialog';
+import { applyRestore } from './restoreWrite';
+import type { RestoreCurrent, RestorePlan } from './restore';
 import { parseJoinParam } from './sharedGroups';
 import { NATURAL_CUTOFF, SPANS, cleanCutoff, cleanSpan, currentCycleKey, describeCutoff, previousSelection, rangeCaption, selectionLabel, selectionRange, shiftKey, type Cutoff, type Span } from './cycles';
 import { AppHeader, APP_TABS, type AppTab } from './AppHeader';
@@ -181,6 +184,7 @@ export default function App() {
   const [showCutoffDialog, setShowCutoffDialog] = useState(false);
   const [txReady, setTxReady] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [showRestore, setShowRestore] = useState(false);
   // Link de invitación a un grupo compartido. Se guarda en el dispositivo para que sobreviva al inicio de sesión.
   const [pendingJoin, setPendingJoin] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -1396,6 +1400,50 @@ export default function App() {
     }
   };
 
+  // Lo que la cuenta tiene hoy, para que restaurar sepa qué ya existe y no lo toque.
+  const loadRestoreCurrent = async (): Promise<RestoreCurrent> => {
+    const { groups, groupExpenses } = user ? await loadGroupsForBackup(user) : { groups: [], groupExpenses: [] };
+    const ids = (rows: unknown[]) => new Set(rows.map((row) => String((row as { id?: unknown }).id)));
+    return {
+      transactionIds: new Set(transactions.map((t) => t.id)),
+      recurringIds: new Set(recurringRules.map((rule) => rule.id)),
+      groupIds: ids(groups),
+      groupExpenseIds: ids(groupExpenses),
+      customCategories,
+      budgets: budgetLimits,
+      cutoff,
+      dismissed: dismissedSuggestions,
+    };
+  };
+
+  const restoreBackup = async (plan: RestorePlan, current: RestoreCurrent): Promise<boolean> => {
+    if (!user) return false;
+    try {
+      const applied = await applyRestore(user, plan, current, { persistSet, persistDelete, stamp: () => serverTimestamp() });
+      const added = plan.writes.length;
+      showToast(
+        added > 0 ? `Listo: se agregaron ${added} ${added === 1 ? 'dato' : 'datos'} de la copia.` : 'Listo: se sumaron los ajustes de la copia.',
+        'success',
+        {
+          label: 'Deshacer',
+          onClick: () => {
+            applied.undo().then(
+              () => showToast('Listo, quedó como estaba antes de restaurar.', 'info'),
+              (error) => {
+                console.error('Restore undo error', error);
+                showToast('No se pudo deshacer del todo. Probá de nuevo.', 'error');
+              }
+            );
+          },
+        }
+      );
+      return true;
+    } catch (error) {
+      console.error('Restore error', error);
+      return false;
+    }
+  };
+
   const exportToExcel = async () => {
     // Excel library is only downloaded when someone exports.
     let XLSX: typeof import('xlsx');
@@ -1599,7 +1647,7 @@ export default function App() {
         rangeInvalid={rangeInvalid} isPinned={isPinned} pinnedPeriod={pinnedPeriod}
         pinPeriod={pinPeriod} unpinPeriod={unpinPeriod} restorePinnedPeriod={restorePinnedPeriod}
         openAddSheet={openAddSheet} showExportDropdown={showExportDropdown} setShowExportDropdown={setShowExportDropdown}
-        exportToCSV={exportToCSV} exportToExcel={exportToExcel} exportBackup={exportBackup}
+        exportToCSV={exportToCSV} exportToExcel={exportToExcel} exportBackup={exportBackup} openRestore={() => setShowRestore(true)}
         sheetConfig={sheetConfig} isSyncingSheets={isSyncingSheets} syncToGoogleSheets={syncToGoogleSheets}
         setShowSheetsModal={setShowSheetsModal} handleLogin={handleLogin} handleLogout={handleLogout}
         isOnline={isOnline} showSyncing={showSyncing}
@@ -2059,6 +2107,10 @@ export default function App() {
             showToast(result === 'already' ? 'Ya sos parte de ese grupo.' : '¡Listo! Te sumaste al grupo.', 'success');
           }}
         />
+      )}
+
+      {showRestore && user && (
+        <RestoreBackupDialog uid={user.uid} loadCurrent={loadRestoreCurrent} onApply={restoreBackup} onClose={() => setShowRestore(false)} />
       )}
 
       {showWelcome && !pendingJoin && <WelcomeDialog onClose={closeWelcome} />}
