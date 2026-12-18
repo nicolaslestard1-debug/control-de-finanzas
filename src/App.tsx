@@ -1,15 +1,11 @@
 import React, { Suspense, lazy, useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { 
-  Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, Trash2, Wallet,
-  X, Download, PiggyBank, PieChart as PieChartIcon,   LogOut, Moon, Sun,
-  Edit2, CreditCard, RefreshCw, ChevronDown, FileSpreadsheet, ExternalLink, Settings, WifiOff, House, ReceiptText, Repeat, Users, ChevronRight, type LucideIcon
-} from 'lucide-react';
+import { Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, X, PiggyBank, ChevronRight } from 'lucide-react';
 import { auth, db, googleProvider } from './firebase';
 import { signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, User, GoogleAuthProvider, browserPopupRedirectResolver } from 'firebase/auth';
 import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, serverTimestamp, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
-import { formatTransactionDate, localIsoDate } from './dates';
+import { localIsoDate } from './dates';
 import { LazySection, lazyRetry } from './LazySection';
 import { useGoogleSheets } from './useGoogleSheets';
 import { SheetsModal } from './SheetsModal';
@@ -27,7 +23,9 @@ import TopCategoriesCard from './TopCategoriesCard';
 import BudgetsCard from './BudgetsCard';
 import { cleanLimits, type BudgetLimits } from './budgets';
 import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from './recurringSuggestions';
-import { MovementAvatar } from './MovementAvatar';
+import { AppHeader, APP_TABS, type AppTab } from './AppHeader';
+import { TransactionRow } from './TransactionRow';
+import { StatCard, type StatCardProps } from './StatCard';
 import { categoryOptions, matchesCategory, type CategoryFilter } from './historyFilter';
 import { LoginScreen } from './LoginScreen';
 import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
@@ -49,16 +47,6 @@ const SuggestedFixedCard = lazyRetry(loadSuggestedFixed);
 try { localStorage.removeItem('mp_access_token'); } catch { /* storage unavailable */ }
 
 const recurringInFlight = new Set<string>();
-
-type AppTab = 'home' | 'history' | 'fixed' | 'groups' | 'analysis';
-
-const APP_TABS: { id: AppTab; label: string; icon: LucideIcon }[] = [
-  { id: 'home', label: 'Inicio', icon: House },
-  { id: 'history', label: 'Historial', icon: ReceiptText },
-  { id: 'fixed', label: 'Fijos', icon: Repeat },
-  { id: 'groups', label: 'Grupos', icon: Users },
-  { id: 'analysis', label: 'Análisis', icon: PieChartIcon },
-];
 
 // Phone bottom bar: two sections on each side of the "+"; Grupos moves to the header there.
 const MOBILE_TABS = APP_TABS.filter(({ id }) => id !== 'groups');
@@ -1468,79 +1456,10 @@ export default function App() {
   }
 
   const renderTransactionRow = (t: Transaction, selectable: boolean) => (
-                    <div key={t.id} className={`p-4 sm:px-6 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors flex items-center justify-between gap-3 group ${selectedTransactionIds.includes(t.id) ? 'bg-zinc-50 dark:bg-zinc-800/30' : ''}`}>
-                      <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0 sm:group-hover:pr-[76px] sm:group-focus-within:pr-[76px]">
-                        {selectable && (
-                          <input
-                            type="checkbox"
-                            checked={selectedTransactionIds.includes(t.id)}
-                            onChange={() => toggleTransactionSelection(t.id)}
-                            aria-label={`Seleccionar ${t.category}`}
-                            className="w-4 h-4 shrink-0 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
-                          />
-                        )}
-                        <MovementAvatar type={t.type} description={t.description} category={t.category} />
-                        
-                        <div className="min-w-0">
-                          <p className="font-medium text-zinc-900 dark:text-zinc-100 truncate">{t.category}</p>
-                          <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 text-sm text-zinc-500 dark:text-zinc-400 mt-0.5 min-w-0">
-                            {t.description?.trim() && (
-                              <>
-                                <span className="truncate">{t.description}</span>
-                                <span className="hidden sm:inline shrink-0">•</span>
-                              </>
-                            )}
-                            <span className="whitespace-nowrap shrink-0">{formatTransactionDate(t.date)}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* On a computer the amount sits at the right edge; on hover it slides left to make room for the buttons. */}
-                      <div className="relative flex flex-col items-end sm:flex-row sm:items-center gap-1 shrink-0">
-                        <span className={`font-medium whitespace-nowrap sm:transition-transform sm:group-hover:-translate-x-[76px] sm:group-focus-within:-translate-x-[76px] ${
-                          t.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' :
-                          t.type === 'expense' ? 'text-red-600 dark:text-red-400' :
-                          t.type === 'saving' ? 'text-violet-600 dark:text-violet-400' :
-                          'text-blue-600 dark:text-blue-400'
-                        }`}>
-                          {(() => {
-                            const isNegative = t.amount < 0;
-                            const absAmount = Math.abs(t.amount);
-                            if (t.type === 'income' || t.type === 'refund') {
-                              return (isNegative ? '-' : '+') + formatCurrency(absAmount);
-                            } else {
-                              // expense or saving
-                              return (isNegative ? '+' : '-') + formatCurrency(absAmount);
-                            }
-                          })()}
-                        </span>
-                        <div className="flex sm:absolute sm:right-0 sm:top-1/2 sm:-translate-y-1/2 sm:opacity-0 sm:pointer-events-none sm:group-hover:opacity-100 sm:group-hover:pointer-events-auto sm:focus-within:opacity-100 sm:focus-within:pointer-events-auto transition-opacity">
-                          <button
-                            onClick={() => handleEdit(t)}
-                            className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-all"
-                            title="Editar"
-                          >
-                            <Edit2 size={18} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(t.id)}
-                            className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-all"
-                            title="Eliminar"
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+    <React.Fragment key={t.id}><TransactionRow t={t} selectable={selectable} selectedTransactionIds={selectedTransactionIds} toggleTransactionSelection={toggleTransactionSelection} handleEdit={handleEdit} handleDelete={handleDelete} formatCurrency={formatCurrency} /></React.Fragment>
   );
 
   // Summary cards (Ahorros, Ingresos, Gastos, Reembolsos).
-  const STAT_ACCENTS: Record<TransactionType, { chip: string; ring: string }> = {
-    saving: { chip: 'bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300', ring: 'ring-violet-500/70' },
-    income: { chip: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300', ring: 'ring-emerald-500/70' },
-    expense: { chip: 'bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300', ring: 'ring-rose-500/70' },
-    refund: { chip: 'bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300', ring: 'ring-sky-500/70' },
-  };
   const statInputClass = 'w-full mt-2.5 px-2 py-0.5 rounded-lg text-lg sm:text-2xl font-semibold tracking-tight tabular-nums text-zinc-900 dark:text-zinc-50 bg-zinc-100 dark:bg-zinc-800 border-none outline-none focus:ring-2 focus:ring-zinc-400';
   const movementCount = (kind: TransactionType) => {
     // Same movements the totals use, so selecting a card doesn't change the others.
@@ -1553,307 +1472,26 @@ export default function App() {
     if (!(totalIncome > 0)) return movementCount(kind);
     return `${Math.round((value / totalIncome) * 100)}% de tus ingresos`;
   };
-  const renderStatCard = ({
-    kind,
-    label,
-    icon: Icon,
-    value,
-    hint,
-    adjust,
-  }: {
-    kind: TransactionType;
-    label: string;
-    icon: LucideIcon;
-    value: number;
-    hint: string;
-    adjust?: { editing: boolean; title: string; start: () => void; input: React.ReactNode };
-  }) => {
-    const selected = expandedBox === kind;
-    const accent = STAT_ACCENTS[kind];
-    const toggle = () => {
-      if (adjust?.editing) return;
-      setExpandedBox(selected ? null : kind);
-    };
-    return (
-      <div
-        role="button"
-        tabIndex={0}
-        aria-pressed={selected}
-        aria-label={`${label}: ver detalle por categoría`}
-        onClick={toggle}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return;
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggle();
-          }
-        }}
-        className={`group relative min-w-0 rounded-3xl p-4 sm:p-5 bg-white dark:bg-zinc-900 border shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
-          selected
-            ? `border-transparent ring-2 ${accent.ring}`
-            : 'border-zinc-200/70 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${accent.chip}`}>
-              <Icon size={16} />
-            </span>
-            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400 truncate">{label}</p>
-          </div>
-          {adjust && !adjust.editing && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                adjust.start();
-              }}
-              title={adjust.title}
-              aria-label={adjust.title}
-              className="shrink-0 flex items-center gap-1 rounded-lg px-1.5 sm:px-2 py-1 text-xs font-medium text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:text-zinc-200 dark:hover:bg-zinc-800 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
-            >
-              <Edit2 size={13} />
-              <span className="hidden sm:inline">Ajustar</span>
-            </button>
-          )}
-        </div>
-        {adjust?.editing ? (
-          <div onClick={(e) => e.stopPropagation()}>{adjust.input}</div>
-        ) : (
-          <p className="mt-3 text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate text-zinc-900 dark:text-zinc-50">
-            {formatCurrency(value)}
-          </p>
-        )}
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 truncate">{hint}</p>
-      </div>
-    );
-  };
+  const renderStatCard = (props: Omit<StatCardProps, 'expandedBox' | 'setExpandedBox' | 'formatCurrency'>) => (
+    <StatCard {...props} expandedBox={expandedBox} setExpandedBox={setExpandedBox} formatCurrency={formatCurrency} />
+  );
 
   return (
     <div className="min-h-screen bg-[#f4f5f7] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans transition-colors duration-200">
       {/* Header */}
-      <header className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200/70 dark:border-zinc-800 px-4 sm:px-6 py-3 sticky top-0 z-30 transition-colors duration-200">
-        {accessUrls[0] && (
-          <p className="max-w-7xl mx-auto mb-3 text-xs text-zinc-500 dark:text-zinc-400">
-            En el celular (Safari): abrí {accessUrls[0]} → Compartir → Agregar a inicio
-          </p>
-        )}
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="bg-gradient-to-br from-emerald-500 to-teal-700 text-white p-2 rounded-2xl shadow-sm">
-              <Wallet size={22} />
-            </div>
-            <h1 className="text-lg sm:text-xl font-semibold tracking-tight hidden min-[400px]:block">Finanzas</h1>
-            {accessUrls[0] && (
-              <p className="hidden lg:block text-xs text-zinc-500 truncate max-w-xs">
-                Celular: {accessUrls[0]}
-              </p>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 sm:gap-3">
-            <button
-              onClick={() => setIsDarkMode(!isDarkMode)}
-              className="p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
-              title={isDarkMode ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
-            >
-              {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-            <PeriodFilter
-              className="hidden md:flex"
-              timeFilter={timeFilter}
-              onTimeFilter={setTimeFilter}
-              startDate={startDate}
-              endDate={endDate}
-              onStartDate={setStartDate}
-              onEndDate={setEndDate}
-              rangeInvalid={rangeInvalid}
-              isPinned={isPinned}
-              hasSavedPin={!!pinnedPeriod}
-              savedPinLabel={pinnedPeriod ? formatPeriodLabel('custom', pinnedPeriod.start, pinnedPeriod.end) : ''}
-              onPin={pinPeriod}
-              onUnpin={unpinPeriod}
-              onRestore={restorePinnedPeriod}
-            />
-            {sheetConfig && (
-              <a
-                href={sheetConfig.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hidden lg:flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 px-4 py-2 rounded-xl text-sm font-medium transition-all"
-                title={`Última sincronización: ${sheetConfig.lastSynced}`}
-              >
-                <FileSpreadsheet size={16} />
-                <span>Ver Planilla</span>
-                <ExternalLink size={12} />
-              </a>
-            )}
-            {/* On phones Grupos lives up here, so the bottom bar keeps 2 sections on each side of the "+". */}
-            <button
-              onClick={() => goToTab('groups')}
-              aria-label="Grupos"
-              aria-current={activeTab === 'groups' ? 'page' : undefined}
-              title="Grupos"
-              className={`lg:hidden p-2 rounded-xl transition-colors ${
-                activeTab === 'groups'
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400'
-                  : 'bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300'
-              }`}
-            >
-              <Users size={16} />
-            </button>
-            <div className="relative">
-              <button
-                onClick={() => setShowExportDropdown(!showExportDropdown)}
-                className="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 p-2 sm:px-4 sm:py-2 rounded-xl text-sm font-medium transition-colors"
-                title="Exportar datos"
-                aria-label="Exportar datos"
-              >
-                <Download size={16} />
-                <span className="hidden sm:inline">Exportar</span>
-                <ChevronDown size={14} className={`hidden sm:block transition-transform duration-200 ${showExportDropdown ? 'rotate-180' : ''}`} />
-              </button>
-
-              {showExportDropdown && (
-                <>
-                  <div 
-                    className="fixed inset-0 z-10" 
-                    onClick={() => setShowExportDropdown(false)}
-                  />
-                  <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-lg py-1 z-20 animate-in fade-in zoom-in-95 duration-100">
-                    {sheetConfig && (
-                      <a
-                        href={sheetConfig.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => setShowExportDropdown(false)}
-                        className="lg:hidden w-full flex items-center gap-2 px-4 py-2 text-sm text-emerald-700 dark:text-emerald-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                      >
-                        <ExternalLink size={14} />
-                        <span>Ver planilla</span>
-                      </a>
-                    )}
-                    <button
-                      onClick={() => {
-                        exportToCSV();
-                        setShowExportDropdown(false);
-                      }}
-                      className="w-full flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                    >
-                      <Download size={14} />
-                      <span>CSV</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        exportToExcel();
-                        setShowExportDropdown(false);
-                      }}
-                      className="w-full flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                    >
-                      <CreditCard size={14} />
-                      <span>Excel</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        exportBackup();
-                        setShowExportDropdown(false);
-                      }}
-                      className="w-full flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                    >
-                      <Download size={14} />
-                      <span>Copia de seguridad (todo)</span>
-                    </button>
-                    <div className="h-px bg-zinc-100 dark:bg-zinc-800 my-1" />
-                    <button
-                      onClick={() => {
-                        if (!sheetConfig) {
-                          setShowSheetsModal(true);
-                        } else {
-                          syncToGoogleSheets();
-                        }
-                        setShowExportDropdown(false);
-                      }}
-                      disabled={isSyncingSheets}
-                      className="w-full flex items-center gap-2 px-4 py-2 text-sm text-emerald-600 dark:text-emerald-400 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
-                      title={sheetConfig ? `Última sincronización: ${sheetConfig.lastSynced}` : "Sincronizar planilla en Google Drive"}
-                    >
-                      <FileSpreadsheet size={14} className={isSyncingSheets ? "animate-spin text-emerald-500" : "text-emerald-500"} />
-                      <span>{isSyncingSheets ? 'Sincronizando...' : 'Sincronizar Sheets'}</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setShowSheetsModal(true);
-                        setShowExportDropdown(false);
-                      }}
-                      className="w-full flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                    >
-                      <Settings size={14} className="text-zinc-500" />
-                      <span>Ajustes de Sheets</span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 sm:gap-2 pl-1 sm:pl-4 sm:border-l border-zinc-200 dark:border-zinc-800">
-              {isLocalUser(user) ? (
-                <button
-                  onClick={handleLogin}
-                  className="text-xs font-medium px-3 py-2 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                  title="Sincronizar con Google"
-                >
-                  Sincronizar
-                </button>
-              ) : (
-                <img src={user.photoURL || ''} alt="User" className="w-8 h-8 rounded-full border border-zinc-200 dark:border-zinc-800" />
-              )}
-              <button
-                onClick={handleLogout}
-                className="p-2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
-                title="Cerrar sesión"
-              >
-                <LogOut size={18} />
-              </button>
-            </div>
-          </div>
-        </div>
-        
-        {!isOnline ? (
-          <p role="status" className="max-w-7xl mx-auto mt-3 flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-            <WifiOff size={14} className="mt-0.5 shrink-0" />
-            Sin conexión. Lo que cargues queda guardado en este dispositivo y se sube solo cuando vuelva internet.
-          </p>
-        ) : showSyncing ? (
-          <p role="status" className="max-w-7xl mx-auto mt-3 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-            <RefreshCw size={14} className="animate-spin shrink-0" />
-            Subiendo los cambios que hiciste sin conexión…
-          </p>
-        ) : null}
-        <nav aria-label="Secciones" className="hidden lg:flex max-w-7xl mx-auto mt-3 items-center justify-between">
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70">
-            {APP_TABS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                onClick={() => goToTab(id)}
-                aria-current={activeTab === id ? 'page' : undefined}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
-                  activeTab === id
-                    ? 'bg-white text-emerald-700 shadow-sm dark:bg-zinc-950 dark:text-emerald-400'
-                    : 'text-zinc-500 hover:text-zinc-900 hover:bg-white/60 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-700/50'
-                }`}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={openAddSheet}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition-colors"
-          >
-            <Plus size={16} />
-            Nuevo movimiento
-          </button>
-        </nav>
-      </header>
+      <AppHeader
+        user={user} accessUrls={accessUrls} activeTab={activeTab} goToTab={goToTab}
+        isDarkMode={isDarkMode} setIsDarkMode={setIsDarkMode}
+        timeFilter={timeFilter} setTimeFilter={setTimeFilter}
+        startDate={startDate} setStartDate={setStartDate} endDate={endDate} setEndDate={setEndDate}
+        rangeInvalid={rangeInvalid} isPinned={isPinned} pinnedPeriod={pinnedPeriod}
+        pinPeriod={pinPeriod} unpinPeriod={unpinPeriod} restorePinnedPeriod={restorePinnedPeriod}
+        openAddSheet={openAddSheet} showExportDropdown={showExportDropdown} setShowExportDropdown={setShowExportDropdown}
+        exportToCSV={exportToCSV} exportToExcel={exportToExcel} exportBackup={exportBackup}
+        sheetConfig={sheetConfig} isSyncingSheets={isSyncingSheets} syncToGoogleSheets={syncToGoogleSheets}
+        setShowSheetsModal={setShowSheetsModal} handleLogin={handleLogin} handleLogout={handleLogout}
+        isOnline={isOnline} showSyncing={showSyncing}
+      />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-32 lg:pb-12 space-y-6">
         {sheetsSyncError && (
