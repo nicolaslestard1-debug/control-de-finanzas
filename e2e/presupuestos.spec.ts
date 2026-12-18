@@ -70,3 +70,23 @@ test('Presupuestos: la copia de seguridad los incluye', async ({ page }) => {
   expect(backup.budgets).toEqual({ Comida: 20000 });
   expect(backup.transactions).toHaveLength(4);
 });
+
+test('Presupuestos: con corte de mes cuentan desde el día de cobro, no desde el 1', async ({ page, request }) => {
+  const hoy = todayAR();
+  const ayer = new Date(Number(hoy.slice(0, 4)), Number(hoy.slice(5, 7)) - 1, Number(hoy.slice(8, 10)) - 1);
+  const ayerIso = `${ayer.getFullYear()}-${String(ayer.getMonth() + 1).padStart(2, '0')}-${String(ayer.getDate()).padStart(2, '0')}`;
+  await seed(request, [
+    { type: 'expense', amount: 7000, category: 'Comida', description: 'Del ciclo anterior', date: ayerIso },
+    { type: 'expense', amount: 2000, category: 'Comida', description: 'Del ciclo actual', date: hoy },
+  ]);
+  const store = await (await request.get('/api/data')).json();
+  store.budgets = { limits: { Comida: 10000 } };
+  // Hoy es día de cobro: el ciclo actual arranca hoy.
+  store.period = { cutoff: { kind: 'day', day: Number(hoy.slice(8, 10)) } };
+  expect((await request.put('/api/data', { data: store })).ok()).toBeTruthy();
+
+  await openApp(page);
+  await expect(budgetRow(page, 'Comida')).toContainText('$ 2.000');
+  await expect(budgetRow(page, 'Comida')).not.toContainText('$ 9.000');
+  await expect(card(page)).toContainText(/\(\d+ \w+ – \d+ \w+\)/);
+});

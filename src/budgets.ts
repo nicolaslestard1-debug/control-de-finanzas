@@ -41,13 +41,21 @@ export function monthKey(date: Date = new Date()): string {
 }
 
 // Net spending per grouped category in one month: expenses minus refunds, like Análisis.
-export function monthlySpending(
-  transactions: Pick<Transaction, 'type' | 'category' | 'description' | 'amount' | 'date'>[],
-  month: string,
-): Record<string, number> {
+type SpendingRow = Pick<Transaction, 'type' | 'category' | 'description' | 'amount' | 'date'>;
+
+export function monthlySpending(transactions: SpendingRow[], month: string): Record<string, number> {
+  return spendingWhere(transactions, (date) => date.startsWith(month));
+}
+
+// Same net spending, but between two days (both included, "YYYY-MM-DD"): for a month that starts on payday.
+export function rangeSpending(transactions: SpendingRow[], start: string, end: string): Record<string, number> {
+  return spendingWhere(transactions, (date) => date >= start && date <= end);
+}
+
+function spendingWhere(transactions: SpendingRow[], inRange: (date: string) => boolean): Record<string, number> {
   const spent: Record<string, number> = {};
   for (const t of transactions) {
-    if ((t.type !== 'expense' && t.type !== 'refund') || !t.date?.startsWith(month)) continue;
+    if ((t.type !== 'expense' && t.type !== 'refund') || !t.date || !inRange(t.date)) continue;
     const amount = Number(t.amount) || 0;
     const name = getGroupedCategory(t.category, t.type, t.description);
     spent[name] = (spent[name] ?? 0) + (t.type === 'refund' ? -amount : amount);
@@ -77,4 +85,11 @@ export function budgetCategoryOptions(expenseCategories: string[], limits: Budge
 export function daysLeftInMonth(date: Date = new Date()): number {
   const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
   return last - date.getDate();
+}
+
+// Days from `date` until the last day of the period `end` ("YYYY-MM-DD"); 0 on the last day, never negative.
+export function daysLeftUntil(end: string, date: Date = new Date()): number {
+  const [y, m, d] = end.split('-').map(Number);
+  const today = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.max(0, Math.round((new Date(y, m - 1, d).getTime() - today.getTime()) / 86_400_000));
 }

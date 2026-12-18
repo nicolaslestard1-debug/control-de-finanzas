@@ -1890,6 +1890,7 @@ export default function App() {
                 limits={budgetLimits}
                 transactions={transactions}
                 expenseCategories={recurringCategoryOptions('expense')}
+                cutoff={cutoff}
                 onSave={saveBudgets}
               />
             )}
@@ -1925,6 +1926,7 @@ export default function App() {
                     limits={budgetLimits}
                     transactions={transactions}
                     expenseCategories={recurringCategoryOptions('expense')}
+                    cutoff={cutoff}
                     onSave={saveBudgets}
                   />
                 )}

@@ -1,16 +1,17 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Pencil, Target, X } from 'lucide-react';
 import type { Transaction } from './categories';
+import { localIsoDate } from './dates';
 import {
   budgetCategoryOptions,
   budgetProgress,
   cleanLimits,
-  daysLeftInMonth,
-  monthKey,
-  monthlySpending,
+  daysLeftUntil,
+  rangeSpending,
   type BudgetLevel,
   type BudgetLimits,
 } from './budgets';
+import { NATURAL_CUTOFF, currentCycleKey, cycleRange, rangeCaption, selectionLabel, type Cutoff } from './cycles';
 
 const pesos = (value: number) =>
   new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value);
@@ -27,27 +28,34 @@ const NOTE: Record<BudgetLevel, string> = {
   over: 'text-rose-700 dark:text-rose-400',
 };
 
-// Card on Inicio: how this calendar month is going against each category limit.
+// Card on Inicio: how the current month (natural, or the one that starts on payday) is going against each limit.
 export default function BudgetsCard({
   limits,
   transactions,
   expenseCategories,
+  cutoff = NATURAL_CUTOFF,
   onSave,
 }: {
   limits: BudgetLimits;
   transactions: Transaction[];
   expenseCategories: string[];
+  cutoff?: Cutoff;
   onSave: (limits: BudgetLimits) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
   const now = new Date();
-  const month = monthKey(now);
-  const monthName = now.toLocaleDateString('es-AR', { month: 'long' });
-  const daysLeft = daysLeftInMonth(now);
+  const today = localIsoDate(now);
+  const key = currentCycleKey(cutoff, now);
+  const { start, end } = cycleRange(key, cutoff);
+  const monthName = selectionLabel(key, 1, new Date(Number(key.slice(0, 4)), 0, 1)).toLowerCase();
+  const daysLeft = daysLeftUntil(end, now);
+  const customCut = cutoff.kind !== 'natural';
 
   const progress = useMemo(
-    () => budgetProgress(limits, monthlySpending(transactions, month)),
-    [limits, transactions, month],
+    () => budgetProgress(limits, rangeSpending(transactions, start, end)),
+    // `today` keeps it fresh if the app stays open across midnight.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [limits, transactions, start, end, today],
   );
 
   return (
@@ -122,6 +130,7 @@ export default function BudgetsCard({
           </ul>
           <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">
             {daysLeft === 0 ? 'Hoy termina el mes.' : daysLeft === 1 ? 'Queda 1 día del mes.' : `Quedan ${daysLeft} días del mes.`}
+            {customCut && ` (${rangeCaption(start, end)})`}
           </p>
         </>
       )}
