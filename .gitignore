@@ -10,3 +10,5 @@ coverage/
 data/
 *.mov
 user-recording.*
+test-results/
+playwright-report/

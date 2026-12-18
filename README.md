@@ -63,6 +63,20 @@ npm test
 
 Revisa automáticamente las reglas de fechas, gastos fijos, cuotas, grupos, carga rápida, filtro de período y copia de seguridad.
 
+#### Pruebas en el navegador
+
+```bash
+npm run test:e2e
+```
+
+Abren la app de verdad (en ancho de compu y de celular) y prueban lo que más importa: cargar un movimiento y que siga después de recargar, que la fecha sea la de Argentina aunque sea de noche, editar sin duplicar, borrar y recuperar con "Deshacer", la carga rápida y los totales de Análisis. Usan un archivo de datos aparte en la carpeta temporal del sistema, así que **no tocan tus datos**.
+
+La primera vez en tu máquina, instalá el navegador de pruebas:
+
+```bash
+npx playwright install chromium
+```
+
 No hace falta configurar variables de entorno.
 
 Para que el login de Google y el guardado en la nube funcionen en producción, hay que configurar un proyecto de Firebase (Authentication con Google y Firestore) y desplegar, por ejemplo en Vercel.
