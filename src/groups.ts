@@ -1,6 +1,6 @@
 export const ME = 'me';
 
-export type GroupMember = { id: string; name: string };
+export type GroupMember = { id: string; name: string; left?: boolean };
 
 export type Group = {
   id: string;

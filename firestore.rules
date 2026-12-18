@@ -1,8 +1,90 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Datos personales: cada persona ve y escribe solo lo suyo. (Sin cambios.)
     match /users/{userId}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Grupos compartidos: solo ven y escriben los miembros del grupo.
+    function signedIn() {
+      return request.auth != null;
+    }
+    function groupData(gid) {
+      return get(/databases/$(database)/documents/sharedGroups/$(gid)).data;
+    }
+    function isMember(gid) {
+      return signedIn() && request.auth.uid in groupData(gid).memberUids;
+    }
+
+    match /sharedGroups/{gid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
+
+      // Quien crea el grupo queda como único miembro y dueño.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'memberUids', 'members', 'inviteOpen', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.members.keys().hasOnly([request.auth.uid])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.inviteOpen is bool;
+
+      allow update: if signedIn() && (
+        // El dueño puede renombrar y abrir o cerrar el link de invitación.
+        (request.auth.uid == resource.data.ownerUid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'inviteOpen'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 80
+          && request.resource.data.inviteOpen is bool)
+        // Un miembro (que no es el dueño) puede irse; su nombre queda en el grupo.
+        || (request.auth.uid in resource.data.memberUids
+          && request.auth.uid != resource.data.ownerUid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
+          && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+          && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([request.auth.uid]))
+          && !(request.auth.uid in request.resource.data.memberUids))
+        // Quien tiene el link se suma él mismo, solo si el link está abierto y hay lugar.
+        || (resource.data.inviteOpen == true
+          && !(request.auth.uid in resource.data.memberUids)
+          && resource.data.memberUids.size() < 20
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'members'])
+          && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+          && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+          && request.auth.uid in request.resource.data.memberUids
+          && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.members[request.auth.uid].name is string
+          && request.resource.data.members[request.auth.uid].name.size() <= 40)
+      );
+
+      // Solo el dueño borra el grupo.
+      allow delete: if signedIn() && request.auth.uid == resource.data.ownerUid;
+
+      match /expenses/{eid} {
+        allow read: if isMember(gid);
+
+        allow create: if isMember(gid)
+          && request.resource.data.keys().hasOnly(['groupId', 'kind', 'description', 'amount', 'paidBy', 'splitAmong', 'date', 'createdBy', 'createdAt'])
+          && request.resource.data.groupId == gid
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.kind in ['expense', 'payment']
+          && request.resource.data.description is string
+          && request.resource.data.description.size() <= 200
+          && request.resource.data.amount is number
+          && request.resource.data.amount > 0
+          && request.resource.data.date is string
+          && request.resource.data.splitAmong is list
+          && request.resource.data.splitAmong.size() > 0
+          && request.resource.data.splitAmong.hasOnly(groupData(gid).memberUids)
+          && request.resource.data.paidBy in groupData(gid).memberUids;
+
+        // Borra quien cargó el gasto o quien creó el grupo. Los gastos no se editan.
+        allow delete: if isMember(gid)
+          && (resource.data.createdBy == request.auth.uid || groupData(gid).ownerUid == request.auth.uid);
+      }
     }
   }
 }
