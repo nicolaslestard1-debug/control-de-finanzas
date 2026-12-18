@@ -16,8 +16,11 @@ const emptyStore = () => ({
   sheets: null,
 });
 
-const dataDir = path.join(process.cwd(), 'data');
-const dataFile = path.join(dataDir, 'finanzas.json');
+// FINANZAS_DATA_FILE lets the browser tests use a throwaway file instead of your real local data.
+const dataFile = process.env.FINANZAS_DATA_FILE
+  ? path.resolve(process.env.FINANZAS_DATA_FILE)
+  : path.join(process.cwd(), 'data', 'finanzas.json');
+const dataDir = path.dirname(dataFile);
 
 async function readStore() {
   try {

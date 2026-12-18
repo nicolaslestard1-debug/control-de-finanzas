@@ -12,6 +12,8 @@ export default defineConfig(() => {
       },
     },
     test: {
+      // Browser tests in e2e/ run with Playwright (npm run test:e2e), not here.
+      include: ['src/**/*.test.ts'],
       // Same time zone as the user, so "one day early" bugs show up in tests.
       env: { TZ: 'America/Argentina/Buenos_Aires' },
     },
