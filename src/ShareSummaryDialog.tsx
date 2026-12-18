@@ -3,7 +3,7 @@ import { Copy, Download, Share2, X } from 'lucide-react';
 import type { Transaction } from './categories';
 import type { BudgetLimits } from './budgets';
 import { buildMonthSummary, monthTitle, summaryText } from './monthlySummary';
-import { addMonths, calendarMonth } from './recurring';
+import { NATURAL_CUTOFF, currentCycleKey, shiftKey, type Cutoff } from './cycles';
 import { canvasToBlob, drawSummary } from './summaryImage';
 
 type Toast = (message: string, type?: 'success' | 'error' | 'info') => void;
@@ -12,20 +12,22 @@ type Toast = (message: string, type?: 'success' | 'error' | 'info') => void;
 export default function ShareSummaryDialog({
   transactions,
   limits,
+  cutoff = NATURAL_CUTOFF,
   onClose,
   showToast,
 }: {
   transactions: Transaction[];
   limits: BudgetLimits;
+  cutoff?: Cutoff;
   onClose: () => void;
   showToast: Toast;
 }) {
-  const thisMonth = calendarMonth(new Date());
-  const lastMonth = addMonths(thisMonth, -1);
+  const thisMonth = currentCycleKey(cutoff, new Date());
+  const lastMonth = shiftKey(thisMonth, -1);
   const [month, setMonth] = useState(thisMonth);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const summary = useMemo(() => buildMonthSummary(transactions, month, limits), [transactions, month, limits]);
+  const summary = useMemo(() => buildMonthSummary(transactions, month, limits, new Date(), cutoff), [transactions, month, limits, cutoff]);
   const text = useMemo(() => summaryText(summary), [summary]);
   const fileName = `resumen-${summary.title.replace(' ', '-')}.png`;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';

@@ -2067,6 +2067,7 @@ export default function App() {
           <ShareSummaryDialog
             transactions={transactions}
             limits={budgetLimits}
+            cutoff={cutoff}
             onClose={() => setShowMonthSummary(false)}
             showToast={showToast}
           />

@@ -74,7 +74,11 @@ export function drawSummary(canvas: HTMLCanvasElement, s: MonthSummary): void {
   ctx.fillText(capitalize(s.title), 72, 210);
   ctx.fillStyle = 'rgba(236,253,245,0.85)';
   ctx.font = font(500, 32);
-  ctx.fillText(s.partialNote ? `Resumen ${s.partialNote}` : 'Resumen del mes', 72, 266);
+  ctx.fillText(
+    [s.rangeNote, s.partialNote ? `Resumen ${s.partialNote}` : s.rangeNote ? null : 'Resumen del mes'].filter(Boolean).join(' · '),
+    72,
+    266,
+  );
 
   // Main card.
   const cardX = 48;
