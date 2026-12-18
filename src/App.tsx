@@ -24,6 +24,7 @@ import BudgetsCard from './BudgetsCard';
 import { cleanLimits, type BudgetLimits } from './budgets';
 import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from './recurringSuggestions';
 import { CutoffDialog } from './CutoffDialog';
+import { WelcomeDialog, WELCOME_SEEN_KEY } from './WelcomeDialog';
 import { NATURAL_CUTOFF, SPANS, cleanCutoff, cleanSpan, currentCycleKey, describeCutoff, previousSelection, rangeCaption, selectionLabel, selectionRange, shiftKey, type Cutoff, type Span } from './cycles';
 import { AppHeader, APP_TABS, type AppTab } from './AppHeader';
 import { TransactionRow } from './TransactionRow';
@@ -176,6 +177,8 @@ export default function App() {
   const [cycleEnd, setCycleEnd] = useState(() => currentCycleKey(NATURAL_CUTOFF));
   const [cycleSpan, setCycleSpan] = useState<Span>(1);
   const [showCutoffDialog, setShowCutoffDialog] = useState(false);
+  const [txReady, setTxReady] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(false);
   const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   const [showMonthSummary, setShowMonthSummary] = useState(false);
   // Tailwind's lg breakpoint: the budgets card sits in the side column there and in the main column on phones.
@@ -337,7 +340,8 @@ export default function App() {
       enableLocalMode();
       setUser(LOCAL_USER as unknown as User);
       setIsAuthReady(true);
-      hydrateFromServer();
+      // Hasta que termina de leer lo guardado, no se sabe si la cuenta está vacía.
+      hydrateFromServer().finally(() => setTxReady(true));
       fetch('/api/info')
         .then((res) => (res.ok ? res.json() : null))
         .then((info) => {
@@ -375,6 +379,20 @@ export default function App() {
     return () => unsubscribe();
   }, [runningLocally, showToast]);
 
+  // Bienvenida: solo a quien entra por primera vez (sin movimientos) y una sola vez por dispositivo.
+  // En modo local (desarrollo) solo se muestra con ?bienvenida en la dirección.
+  useEffect(() => {
+    if (!user || !txReady || transactions.length > 0) return;
+    if (localStorage.getItem(WELCOME_SEEN_KEY)) return;
+    if (isLocalUser(user) && !new URLSearchParams(window.location.search).has('bienvenida')) return;
+    setShowWelcome(true);
+  }, [user, txReady, transactions.length]);
+
+  const closeWelcome = () => {
+    localStorage.setItem(WELCOME_SEEN_KEY, '1');
+    setShowWelcome(false);
+  };
+
   // Corte de mes guardado en la cuenta. Solo actualiza si cambió, para no mover el período elegido.
   const applyLoadedCutoff = (next: Cutoff) => {
     setCutoff((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -386,6 +404,7 @@ export default function App() {
       setTransactions([]);
       setCustomCategories({ expense: [], income: [], refund: [], saving: [] });
       setBudgetLimits({});
+      setTxReady(false);
       setCutoff(NATURAL_CUTOFF);
       setDismissedSuggestions([]);
       return;
@@ -422,6 +441,8 @@ export default function App() {
     
     const unsubscribeTx = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
       setHasPendingWrites(snapshot.metadata.hasPendingWrites);
+      // Solo cuando el servidor respondió: la copia del dispositivo puede estar vacía en un equipo nuevo.
+      if (!snapshot.metadata.fromCache) setTxReady(true);
       if (snapshot.docChanges({ includeMetadataChanges: false }).length === 0 && txLoadedRef.current) return;
       txLoadedRef.current = true;
       const txs: Transaction[] = [];
@@ -2009,6 +2030,8 @@ export default function App() {
         />
       )}
       
+      {showWelcome && <WelcomeDialog onClose={closeWelcome} />}
+
       {showCutoffDialog && (
         <CutoffDialog cutoff={cutoff} onSave={saveCutoff} onClose={() => setShowCutoffDialog(false)} />
       )}
