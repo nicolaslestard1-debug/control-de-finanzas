@@ -11,7 +11,7 @@ import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, order
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
 import { formatTransactionDate, localIsoDate } from './dates';
-import GroupsCard from './GroupsCard';
+import { LazySection, lazyRetry } from './LazySection';
 import { waitForWrite } from './offline';
 import { backupFileName, buildBackup, downloadBackup } from './backup';
 import { loadGroupsForBackup } from './backupLoad';
@@ -21,7 +21,6 @@ import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import TopCategoriesCard from './TopCategoriesCard';
 import BudgetsCard from './BudgetsCard';
 import { cleanLimits, type BudgetLimits } from './budgets';
-import SuggestedFixedCard from './SuggestedFixedCard';
 import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from './recurringSuggestions';
 import { MovementAvatar } from './MovementAvatar';
 import { categoryOptions, matchesCategory, type CategoryFilter } from './historyFilter';
@@ -30,13 +29,20 @@ import { AnalysisSummary } from './AnalysisSummary';
 import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
 import { automaticDescription, automaticDuplicateIds, calendarMonth, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
-import { FinancialAnalysis } from './FinancialAnalysis';
 import { PeriodFilter } from './PeriodFilter';
-import { RecurringRulesCard } from './RecurringRulesCard';
 import { DEFAULT_CATEGORIES, getGroupedCategory, sortCategories, topCategories, type Transaction, type TransactionType } from './categories';
 
 const MonthlyEvolutionChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.MonthlyEvolutionChart })));
 const ShareSummaryDialog = lazy(() => import('./ShareSummaryDialog'));
+// Parts of the app that are only needed in one tab: downloaded when first used (and ahead of time when idle).
+const loadGroupsCard = () => import('./GroupsCard');
+const loadRecurringRules = () => import('./RecurringRulesCard').then((m) => ({ default: m.RecurringRulesCard }));
+const loadSuggestedFixed = () => import('./SuggestedFixedCard');
+const loadFinancialAnalysis = () => import('./FinancialAnalysis').then((m) => ({ default: m.FinancialAnalysis }));
+const GroupsCard = lazyRetry(loadGroupsCard);
+const RecurringRulesCard = lazyRetry(loadRecurringRules);
+const SuggestedFixedCard = lazyRetry(loadSuggestedFixed);
+const FinancialAnalysis = lazyRetry(loadFinancialAnalysis);
 const DistributionBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.DistributionBarChart })));
 
 const ChartFallback = () => (
@@ -291,10 +297,13 @@ export default function App() {
     fetchRates();
   }, []);
 
-  // Download the charts in the background once the app is idle, so the Análisis
-  // tab also opens without internet (the service worker keeps what was downloaded).
+  // Download the other tabs in the background once the app is idle, so they also
+  // open without internet (the service worker keeps what was downloaded).
   useEffect(() => {
-    const warmUp = () => { import('./AnalysisCharts').catch(() => {}); };
+    const warmUp = () => {
+      [() => import('./AnalysisCharts'), loadRecurringRules, loadSuggestedFixed, loadGroupsCard, loadFinancialAnalysis, () => import('./ShareSummaryDialog')]
+        .forEach((load) => { load().catch(() => {}); });
+    };
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
     if (idle) idle(warmUp); else setTimeout(warmUp, 3000);
   }, []);
@@ -2786,41 +2795,47 @@ export default function App() {
 
         {activeTab === 'fixed' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <SuggestedFixedCard
-              suggestions={fixedSuggestions}
-              nextMonthLabel={nextMonthLabel}
-              formatCurrency={formatCurrency}
-              onAdd={addSuggestionAsFixed}
-              onDismiss={dismissSuggestion}
-            />
+            <LazySection quiet>
+              <SuggestedFixedCard
+                suggestions={fixedSuggestions}
+                nextMonthLabel={nextMonthLabel}
+                formatCurrency={formatCurrency}
+                onAdd={addSuggestionAsFixed}
+                onDismiss={dismissSuggestion}
+              />
+            </LazySection>
             <UpcomingPaymentsCard rules={recurringRules} formatCurrency={formatCurrency} />
 
-            <RecurringRulesCard
-              rules={recurringRules}
-              confirmEndRuleId={confirmEndRuleId}
-              onAskEnd={setConfirmEndRuleId}
-              onEnd={endRecurringRule}
-              showEnded={showEndedRules}
-              onToggleEnded={() => setShowEndedRules((current) => !current)}
-              formatCurrency={formatCurrency}
-              categoryOptions={recurringCategoryOptions}
-              onSave={updateRecurringRule}
-            />
+            <LazySection>
+              <RecurringRulesCard
+                rules={recurringRules}
+                confirmEndRuleId={confirmEndRuleId}
+                onAskEnd={setConfirmEndRuleId}
+                onEnd={endRecurringRule}
+                showEnded={showEndedRules}
+                onToggleEnded={() => setShowEndedRules((current) => !current)}
+                formatCurrency={formatCurrency}
+                categoryOptions={recurringCategoryOptions}
+                onSave={updateRecurringRule}
+              />
+            </LazySection>
 
           </div>
         )}
 
         {activeTab === 'groups' && (
           <div className="max-w-2xl mx-auto">
-            <GroupsCard
-              user={user}
-              ready={isAuthReady}
-              persistSet={persistSet}
-              persistDelete={persistDelete}
-              formatCurrency={formatCurrency}
-              expenseCategories={recurringCategoryOptions('expense')}
-              showToast={showToast}
-            />
+            <LazySection>
+              <GroupsCard
+                user={user}
+                ready={isAuthReady}
+                persistSet={persistSet}
+                persistDelete={persistDelete}
+                formatCurrency={formatCurrency}
+                expenseCategories={recurringCategoryOptions('expense')}
+                showToast={showToast}
+              />
+            </LazySection>
           </div>
         )}
 
@@ -2916,12 +2931,14 @@ export default function App() {
         )}
 
         {filteredTransactions.length > 0 && (
-          <FinancialAnalysis 
-            transactions={filteredTransactions} 
-            balance={balance} 
-            periodLabel={activePeriodLabel} 
-            expandedBox={expandedBox}
-          />
+          <LazySection quiet>
+            <FinancialAnalysis 
+              transactions={filteredTransactions} 
+              balance={balance} 
+              periodLabel={activePeriodLabel} 
+              expandedBox={expandedBox}
+            />
+          </LazySection>
         )}
           </>
         )}
