@@ -27,7 +27,7 @@ const STEPS: { icon: LucideIcon; title: string; text: string; tips: string[] }[]
     icon: Repeat,
     title: 'Fijos y grupos',
     text: 'En Fijos cargás lo que se repite cada mes (alquiler, servicios, suscripciones) y se anota solo.',
-    tips: ['En Grupos dividís gastos con otros: anotás quién pagó y la app calcula quién le debe a quién.', 'En Análisis ves a dónde va tu plata y cómo venís contra el mes anterior.'],
+    tips: ['En Grupos armás grupos de gastos para dividir con otros usuarios: los invitás con un link, cada uno carga lo suyo y la app calcula quién le debe a quién.', 'En Análisis ves a dónde va tu plata y cómo venís contra el mes anterior.'],
   },
 ];
 
