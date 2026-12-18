@@ -1,17 +1,22 @@
 import React, { Suspense, lazy, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   Plus, ArrowDownCircle, ArrowUpCircle, RefreshCcw, Trash2, Wallet,
-  Calendar, Tag, AlignLeft, X, Download, PiggyBank, BarChart3,
-  PieChart as PieChartIcon,   Filter, LogOut, Moon, Sun,
-  Edit2, CreditCard, RefreshCw, Handshake, DollarSign, ChevronDown, Search, FileSpreadsheet, ExternalLink, Settings, Pin, WifiOff, House, ReceiptText, Repeat, Users, ChevronRight, Share2, type LucideIcon
+  X, Download, PiggyBank, PieChart as PieChartIcon,   LogOut, Moon, Sun,
+  Edit2, CreditCard, RefreshCw, ChevronDown, FileSpreadsheet, ExternalLink, Settings, WifiOff, House, ReceiptText, Repeat, Users, ChevronRight, type LucideIcon
 } from 'lucide-react';
 import { auth, db, googleProvider } from './firebase';
 import { signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, User, GoogleAuthProvider, browserPopupRedirectResolver } from 'firebase/auth';
-import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp, getDocFromServer, runTransaction } from 'firebase/firestore';
+import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, serverTimestamp, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
 import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
 import { formatTransactionDate, localIsoDate } from './dates';
 import { LazySection, lazyRetry } from './LazySection';
+import { useGoogleSheets } from './useGoogleSheets';
+import { SheetsModal } from './SheetsModal';
+import { AddMovementSheet } from './AddMovementSheet';
+import { HistoryTab } from './HistoryTab';
+import { AnalysisTab, loadFinancialAnalysis } from './AnalysisTab';
+import { ConfirmDialog, DeleteSelectedModal, ToastStack, useNotices } from './notices';
 import { waitForWrite } from './offline';
 import { backupFileName, buildBackup, downloadBackup } from './backup';
 import { loadGroupsForBackup } from './backupLoad';
@@ -25,29 +30,20 @@ import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from '
 import { MovementAvatar } from './MovementAvatar';
 import { categoryOptions, matchesCategory, type CategoryFilter } from './historyFilter';
 import { LoginScreen } from './LoginScreen';
-import { AnalysisSummary } from './AnalysisSummary';
 import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
-import { automaticDescription, automaticDuplicateIds, calendarMonth, chargeDate, dayFromIsoDate, dueMonths, formatDayShort, formatMonthShort, hasInstallments, installmentTag, isRuleActive, lastInstallmentMonth, MAX_INSTALLMENTS, ruleGroupKey, monthFromIsoDate, nextChargeDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
+import { automaticDescription, automaticDuplicateIds, calendarMonth, chargeDate, dayFromIsoDate, dueMonths, hasInstallments, installmentTag, monthFromIsoDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
 
 import { PeriodFilter } from './PeriodFilter';
 import { DEFAULT_CATEGORIES, getGroupedCategory, sortCategories, topCategories, type Transaction, type TransactionType } from './categories';
 
-const MonthlyEvolutionChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.MonthlyEvolutionChart })));
 const ShareSummaryDialog = lazy(() => import('./ShareSummaryDialog'));
 // Parts of the app that are only needed in one tab: downloaded when first used (and ahead of time when idle).
 const loadGroupsCard = () => import('./GroupsCard');
 const loadRecurringRules = () => import('./RecurringRulesCard').then((m) => ({ default: m.RecurringRulesCard }));
 const loadSuggestedFixed = () => import('./SuggestedFixedCard');
-const loadFinancialAnalysis = () => import('./FinancialAnalysis').then((m) => ({ default: m.FinancialAnalysis }));
 const GroupsCard = lazyRetry(loadGroupsCard);
 const RecurringRulesCard = lazyRetry(loadRecurringRules);
 const SuggestedFixedCard = lazyRetry(loadSuggestedFixed);
-const FinancialAnalysis = lazyRetry(loadFinancialAnalysis);
-const DistributionBarChart = lazy(() => import('./AnalysisCharts').then((m) => ({ default: m.DistributionBarChart })));
-
-const ChartFallback = () => (
-  <div className="h-full w-full flex items-center justify-center text-sm text-zinc-400 dark:text-zinc-500">Cargando gráfico…</div>
-);
 
 // Mercado Pago linking was removed: delete the access token older versions kept on this device.
 try { localStorage.removeItem('mp_access_token'); } catch { /* storage unavailable */ }
@@ -66,14 +62,6 @@ const APP_TABS: { id: AppTab; label: string; icon: LucideIcon }[] = [
 
 // Phone bottom bar: two sections on each side of the "+"; Grupos moves to the header there.
 const MOBILE_TABS = APP_TABS.filter(({ id }) => id !== 'groups');
-
-const HISTORY_TYPE_CHIPS: { value: TransactionType | null; label: string }[] = [
-  { value: null, label: 'Todos' },
-  { value: 'expense', label: 'Gastos' },
-  { value: 'income', label: 'Ingresos' },
-  { value: 'saving', label: 'Ahorros' },
-  { value: 'refund', label: 'Reembolsos' },
-];
 
 const TABS_WITH_PERIOD: AppTab[] = ['home', 'history', 'analysis'];
 
@@ -120,32 +108,7 @@ export default function App() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  type ToastAction = { label: string; onClick: () => void };
-  const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'error' | 'info'; message: string; action?: ToastAction }>>([]);
-
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success', action?: ToastAction) => {
-    const id = crypto.randomUUID();
-    setToasts(prev => [...prev, { id, type, message, action }]);
-    // Longer messages and ones with an action button stay a bit more on screen.
-    const duration = Math.min(10000, 4000 + message.length * 35) + (action ? 3000 : 0);
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, duration);
-  }, []);
-
-  // In-app question window, instead of the grey one the browser draws.
-  const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; confirmLabel: string; resolve: (ok: boolean) => void } | null>(null);
-  const askConfirm = useCallback(
-    (opts: { title: string; message: string; confirmLabel?: string }) =>
-      new Promise<boolean>((resolve) => {
-        setConfirmDialog({ title: opts.title, message: opts.message, confirmLabel: opts.confirmLabel ?? 'Continuar', resolve });
-      }),
-    []
-  );
-  const closeConfirm = (ok: boolean) => {
-    confirmDialog?.resolve(ok);
-    setConfirmDialog(null);
-  };
+  const { toasts, showToast, dismissToast, confirmDialog, askConfirm, closeConfirm } = useNotices();
 
   const handleFirestoreError = useCallback((error: unknown, operationType: OperationType, path: string | null) => {
     const message = error instanceof Error ? error.message : String(error);
@@ -229,15 +192,26 @@ export default function App() {
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
-  const [sheetConfig, setSheetConfig] = useState<{ id: string; url: string; lastSynced: string | null; customTabName?: string } | null>(null);
-  const [isSyncingSheets, setIsSyncingSheets] = useState(false);
-  const [isSavingConfig, setIsSavingConfig] = useState(false);
-  const [isImportingSheets, setIsImportingSheets] = useState(false);
-  const [importProgress, setImportProgress] = useState<string | null>(null);
-  const [sheetsSyncError, setSheetsSyncError] = useState<string | null>(null);
-  const [showSheetsModal, setShowSheetsModal] = useState(false);
-  const [customSheetsUrlOrId, setCustomSheetsUrlOrId] = useState('');
-  const [customTabName, setCustomTabName] = useState('Control de Finanzas');
+  const {
+    sheetConfig,
+    setSheetConfig,
+    isSyncingSheets,
+    isSavingConfig,
+    isImportingSheets,
+    importProgress,
+    sheetsSyncError,
+    setSheetsSyncError,
+    showSheetsModal,
+    setShowSheetsModal,
+    customSheetsUrlOrId,
+    setCustomSheetsUrlOrId,
+    customTabName,
+    setCustomTabName,
+    handleDisconnectSheets,
+    saveSheetsConfigOnly,
+    importFromGoogleSheets,
+    syncToGoogleSheets,
+  } = useGoogleSheets({ user, transactions, getFilteredTransactions: () => filteredTransactions, googleAccessToken, setGoogleAccessToken, showToast, askConfirm });
 
   // Savings Adjustment State
   const [isEditingSavings, setIsEditingSavings] = useState(false);
@@ -659,26 +633,6 @@ export default function App() {
     setCustomCategoryName('');
     setCategory(DEFAULT_CATEGORIES[type][0]);
   }, [type]);
-
-  // Sync Sheets configuration inputs when sheetConfig changes
-  useEffect(() => {
-    if (sheetConfig) {
-      setCustomSheetsUrlOrId(sheetConfig.url || sheetConfig.id || '');
-      setCustomTabName(sheetConfig.customTabName || 'Control de Finanzas');
-    } else {
-      setCustomSheetsUrlOrId('');
-      setCustomTabName('Control de Finanzas');
-    }
-  }, [sheetConfig]);
-
-  const extractSpreadsheetId = (urlOrId: string): string => {
-    const clean = urlOrId.trim();
-    if (clean.includes('docs.google.com/spreadsheets')) {
-      const match = clean.match(/\/d\/([a-zA-Z0-9-_]+)/);
-      return match ? match[1] : clean;
-    }
-    return clean;
-  };
 
   const handleLogin = async () => {
     setLoginError(null);
@@ -1430,466 +1384,6 @@ export default function App() {
     XLSX.writeFile(workbook, "finanzas.xlsx");
   };
 
-  const handleDisconnectSheets = async () => {
-    if (!user) return;
-    try {
-      if (await askConfirm({
-        title: 'Desvincular planilla',
-        message: 'Los datos no se borrarán de Google Sheets, pero la aplicación ya no los sincronizará automáticamente aquí.',
-        confirmLabel: 'Sí, desvincular',
-      })) {
-        await deleteDoc(doc(db, `users/${user.uid}/settings/googlesheets`));
-        setSheetConfig(null);
-        setCustomSheetsUrlOrId('');
-        setCustomTabName('Control de Finanzas');
-        showToast('Planilla desvinculada del sistema.', 'success');
-      }
-    } catch (err) {
-      console.error(err);
-      showToast('Error al desvincular la planilla.', 'error');
-    }
-  };
-
-  const saveSheetsConfigOnly = async () => {
-    if (!user) return;
-    setIsSavingConfig(true);
-    let token = googleAccessToken;
-
-    try {
-      let spreadsheetId = extractSpreadsheetId(customSheetsUrlOrId);
-      let tabName = customTabName.trim() || 'Control de Finanzas';
-
-      if (!spreadsheetId) {
-        showToast('Por favor introduce un enlace o ID de planilla válido.', 'error');
-        setIsSavingConfig(false);
-        return;
-      }
-
-      if (!token) {
-        const sheetsProvider = new GoogleAuthProvider();
-        sheetsProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
-        sheetsProvider.addScope('https://www.googleapis.com/auth/drive.file');
-
-        const result = await signInWithPopup(auth, sheetsProvider);
-        const credential = GoogleAuthProvider.credentialFromResult(result);
-        if (credential?.accessToken) {
-          token = credential.accessToken;
-          setGoogleAccessToken(token);
-        } else {
-          throw new Error('No se pudo obtener el token de acceso de Google con permisos de Sheets.');
-        }
-      }
-
-      // Verify spreadsheet access and get webViewLink
-      const getMetaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}?fields=webViewLink`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      let webViewLink = `https://docs.google.com/spreadsheets/d/${spreadsheetId}`;
-      if (getMetaRes.ok) {
-        const metaData = await getMetaRes.json();
-        if (metaData && metaData.webViewLink) {
-          webViewLink = metaData.webViewLink;
-        }
-      } else {
-        const errorData = await getMetaRes.json();
-        throw new Error(errorData.error?.message || 'No se pudo acceder a la planilla. Asegúrate de que el enlace sea correcto y tengas permisos de acceso.');
-      }
-
-      // Save to Firestore
-      const lastSyncedStr = sheetConfig?.lastSynced || null;
-      await setDoc(doc(db, `users/${user.uid}/settings/googlesheets`), {
-        id: spreadsheetId,
-        url: webViewLink,
-        lastSynced: lastSyncedStr,
-        customTabName: tabName
-      });
-
-      showToast('¡Planilla vinculada con éxito! Ahora se sincronizará o recuperará usando esta planilla.', 'success');
-      setShowSheetsModal(false);
-    } catch (err) {
-      console.error(err);
-      showToast(err instanceof Error ? err.message : 'Error al vincular la planilla.', 'error');
-    } finally {
-      setIsSavingConfig(false);
-    }
-  };
-
-  const importFromGoogleSheets = async () => {
-    if (!user) return;
-    setIsImportingSheets(true);
-    setImportProgress('Verificando acceso a Google Sheets...');
-
-    const formatTo10CharDate = (rawDate: string): string => {
-      if (!rawDate) return localIsoDate();
-      let clean = rawDate.trim();
-      
-      const yyyymmddRegex = /^\d{4}-\d{2}-\d{2}$/;
-      if (yyyymmddRegex.test(clean)) {
-        return clean;
-      }
-      
-      const parts = clean.split(/[-/]/);
-      if (parts.length === 3) {
-        if (parts[0].length === 4) {
-          const y = parts[0];
-          const m = parts[1].padStart(2, '0');
-          const d = parts[2].padStart(2, '0');
-          return `${y}-${m}-${d}`;
-        } else {
-          let first = parts[0].padStart(2, '0');
-          let second = parts[1].padStart(2, '0');
-          let third = parts[2];
-          if (third.length === 2) {
-            third = '20' + third;
-          }
-          return `${third}-${second}-${first}`;
-        }
-      }
-      
-      try {
-        const parsed = new Date(clean);
-        if (!isNaN(parsed.getTime())) {
-          return localIsoDate(parsed);
-        }
-      } catch (e) {
-        console.error("Failed to parse date:", rawDate);
-      }
-      return localIsoDate();
-    };
-
-    let token = googleAccessToken;
-
-    try {
-      let spreadsheetId = customSheetsUrlOrId || sheetConfig?.id || '';
-      let tabName = customTabName.trim() || 'Control de Finanzas';
-
-      spreadsheetId = extractSpreadsheetId(spreadsheetId);
-      if (!spreadsheetId) {
-        throw new Error('Primero debes introducir el enlace o ID de tu planilla existente.');
-      }
-
-      if (!token) {
-        const sheetsProvider = new GoogleAuthProvider();
-        sheetsProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
-        sheetsProvider.addScope('https://www.googleapis.com/auth/drive.file');
-
-        const result = await signInWithPopup(auth, sheetsProvider);
-        const credential = GoogleAuthProvider.credentialFromResult(result);
-        if (credential?.accessToken) {
-          token = credential.accessToken;
-          setGoogleAccessToken(token);
-        } else {
-          throw new Error('No se pudo obtener el token de acceso de Google con permisos de Sheets.');
-        }
-      }
-
-      setImportProgress('Obteniendo datos de la planilla...');
-      const getRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(tabName)}!A1:Z10000`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      if (!getRes.ok) {
-        const errorData = await getRes.json();
-        throw new Error(errorData.error?.message || `No se pudo obtener datos de la pestaña "${tabName}". Verifica que el nombre de la pestaña sea exacto.`);
-      }
-
-      const response = await getRes.json();
-      const rows = response.values as any[][];
-
-      if (!rows || rows.length <= 1) {
-        throw new Error(`La pestaña "${tabName}" no contiene filas con datos para importar.`);
-      }
-
-      setImportProgress('Analizando registros...');
-
-      // Find headers
-      const headers = rows[0].map((h: any) => (h || '').toString().toLowerCase().trim());
-      const dateIdx = headers.findIndex((h: string) => h.includes('fech') || h.includes('date'));
-      const typeIdx = headers.findIndex((h: string) => h.includes('tip') || h.includes('type'));
-      const catIdx = headers.findIndex((h: string) => h.includes('cat'));
-      const amountIdx = headers.findIndex((h: string) => h.includes('mont') || h.includes('val') || h.includes('cant') || h.includes('amou'));
-      const descIdx = headers.findIndex((h: string) => h.includes('desc') || h.includes('det'));
-      const idIdx = headers.findIndex((h: string) => h === 'id' || h.includes('identif'));
-
-      const dIdx = dateIdx !== -1 ? dateIdx : 0;
-      const tIdx = typeIdx !== -1 ? typeIdx : 1;
-      const cIdx = catIdx !== -1 ? catIdx : 2;
-      const aIdx = amountIdx !== -1 ? amountIdx : 3;
-      const dsIdx = descIdx !== -1 ? descIdx : 4;
-      const iIdx = idIdx !== -1 ? idIdx : 5;
-
-      let importedCount = 0;
-      setImportProgress(`Guardando transacciones en la base de datos...`);
-
-      // Let's import all rows
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || row.length === 0 || !row[dIdx]) continue;
-
-        const rawDate = row[dIdx].toString().trim();
-        const rawType = (row[tIdx] || 'gasto').toString().toLowerCase().trim();
-        const category = (row[cIdx] || 'Otros').toString().trim();
-        
-        // Parse amount robustly
-        let rawAmountStr = (row[aIdx] || '0').toString().trim();
-        let cleanAmountStr = rawAmountStr.replace(/[^0-9,.-]/g, '');
-        let amountVal = 0;
-        if (cleanAmountStr.includes(',') && cleanAmountStr.includes('.')) {
-          if (cleanAmountStr.indexOf('.') < cleanAmountStr.indexOf(',')) {
-            amountVal = parseFloat(cleanAmountStr.replace(/\./g, '').replace(',', '.'));
-          } else {
-            amountVal = parseFloat(cleanAmountStr.replace(/,/g, ''));
-          }
-        } else if (cleanAmountStr.includes(',')) {
-          amountVal = parseFloat(cleanAmountStr.replace(',', '.'));
-        } else {
-          amountVal = parseFloat(cleanAmountStr);
-        }
-
-        if (isNaN(amountVal)) amountVal = 0;
-
-        const description = (row[dsIdx] || 'Importado de Sheets').toString().trim();
-        let txId = (row[iIdx] || '').toString().trim();
-        if (!txId) {
-          txId = crypto.randomUUID();
-        }
-
-        // Map type
-        let txType: TransactionType = 'expense';
-        if (rawType.includes('ingres') || rawType.includes('inco')) {
-          txType = 'income';
-        } else if (rawType.includes('reembol') || rawType.includes('refu')) {
-          txType = 'refund';
-        } else if (rawType.includes('ahorr') || rawType.includes('savi') || rawType.includes('guar')) {
-          txType = 'saving';
-        }
-
-        // Save to Firestore
-        const txPath = `users/${user.uid}/transactions/${txId}`;
-        await setDoc(doc(db, txPath), {
-          userId: user.uid,
-          type: txType,
-          amount: amountVal,
-          category: category,
-          description: description,
-          date: formatTo10CharDate(rawDate),
-          createdAt: new Date()
-        });
-
-        importedCount++;
-        if (importedCount % 15 === 0 || importedCount === rows.length - 1) {
-          setImportProgress(`Importando transacciones: ${importedCount} guardadas...`);
-        }
-      }
-
-      // Save sheets settings config too
-      const lastSyncedStr = new Date().toLocaleString('es-AR');
-      await setDoc(doc(db, `users/${user.uid}/settings/googlesheets`), {
-        id: spreadsheetId,
-        url: `https://docs.google.com/spreadsheets/d/${spreadsheetId}`,
-        lastSynced: lastSyncedStr,
-        customTabName: tabName
-      });
-
-      showToast(`¡Recuperación exitosa! Se importaron ${importedCount} transacciones de tu planilla directamente a la base de datos de Firebase.`, 'success');
-      showToast(`¡Recuperación exitosa! Se importaron ${importedCount} transacciones de tu planilla directamente a Firebase Firestore.`, 'success');
-      setShowSheetsModal(false);
-    } catch (err) {
-      console.error(err);
-      showToast(err instanceof Error ? err.message : 'Error al recuperar e importar registros.', 'error');
-    } finally {
-      setIsImportingSheets(false);
-      setImportProgress(null);
-    }
-  };
-
-  const syncToGoogleSheets = async (targetSpreadsheetId?: string, targetTabName?: string) => {
-    if (!user) return;
-    setIsSyncingSheets(true);
-    setSheetsSyncError(null);
-
-    let token = googleAccessToken;
-
-    try {
-      // If we don't have a token, we must request one with Google Sheets scopes (incremental consent)
-      if (!token) {
-        const sheetsProvider = new GoogleAuthProvider();
-        sheetsProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
-        sheetsProvider.addScope('https://www.googleapis.com/auth/drive.file');
-
-        const result = await signInWithPopup(auth, sheetsProvider);
-        const credential = GoogleAuthProvider.credentialFromResult(result);
-        if (credential?.accessToken) {
-          token = credential.accessToken;
-          setGoogleAccessToken(token);
-        } else {
-          throw new Error('No se pudo obtener el token de acceso de Google con permisos de Sheets.');
-        }
-      }
-
-      let spreadsheetId = targetSpreadsheetId || customSheetsUrlOrId || sheetConfig?.id || '';
-      let webViewLink = sheetConfig?.url || '';
-      let tabName = targetTabName || customTabName || sheetConfig?.customTabName || 'Control de Finanzas';
-
-      // Clean inputs
-      spreadsheetId = extractSpreadsheetId(spreadsheetId);
-      tabName = tabName.trim() || 'Control de Finanzas';
-
-      const headers = { 
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      };
-
-      if (!spreadsheetId) {
-        // Search or create a spreadsheet named 'Mis Finanzas Personales'
-        const queryStr = encodeURIComponent("name = 'Mis Finanzas Personales' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false");
-        const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${queryStr}&fields=files(id,name,webViewLink)`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-
-        if (!searchRes.ok) {
-          const errorData = await searchRes.json();
-          throw new Error(errorData.error?.message || 'Error al buscar la planilla en tu Google Drive.');
-        }
-
-        const searchData = await searchRes.json();
-        if (searchData.files && searchData.files.length > 0) {
-          spreadsheetId = searchData.files[0].id;
-          webViewLink = searchData.files[0].webViewLink;
-        } else {
-          const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
-            method: 'POST',
-            headers: headers,
-            body: JSON.stringify({
-              properties: {
-                title: 'Mis Finanzas Personales'
-              }
-            })
-          });
-
-          if (!createRes.ok) {
-            const errorData = await createRes.json();
-            throw new Error(errorData.error?.message || 'Error al crear la planilla de Google Sheets en Drive.');
-          }
-
-          const createData = await createRes.json();
-          spreadsheetId = createData.spreadsheetId;
-          webViewLink = createData.spreadsheetUrl;
-        }
-      } else {
-        // Fetch spreadsheet metadata to get the actual webViewLink
-        const getMetaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}?fields=webViewLink`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (getMetaRes.ok) {
-          const metaData = await getMetaRes.json();
-          webViewLink = metaData.webViewLink || `https://docs.google.com/spreadsheets/d/${spreadsheetId}`;
-        } else {
-          webViewLink = `https://docs.google.com/spreadsheets/d/${spreadsheetId}`;
-        }
-      }
-
-      // Check if the tab (sheet name) exists in the spreadsheet
-      const metaRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (!metaRes.ok) {
-        const errorData = await metaRes.json();
-        throw new Error(errorData.error?.message || 'Error al verificar la planilla. Asegúrate de tener permisos de acceso y edición, y de que el enlace sea correcto.');
-      }
-
-      const metaData = await metaRes.json();
-      const existingSheets = metaData.sheets?.map((s: any) => s.properties?.title) || [];
-      const tabExists = existingSheets.includes(tabName);
-
-      if (!tabExists) {
-        // Create the individual sheet/tab inside the spreadsheet
-        const addSheetRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
-          method: 'POST',
-          headers: headers,
-          body: JSON.stringify({
-            requests: [
-              {
-                addSheet: {
-                  properties: {
-                    title: tabName
-                  }
-                }
-              }
-            ]
-          })
-        });
-
-        if (!addSheetRes.ok) {
-          const errorData = await addSheetRes.json();
-          throw new Error(errorData.error?.message || `Error al crear la pestaña "${tabName}" en el archivo.`);
-        }
-      }
-
-      // Clear existing values inside ONLY that specific tab: tabName + '!A1:Z10000'
-      const clearRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(tabName)}!A1:Z10000:clear`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (!clearRes.ok) {
-        const errorData = await clearRes.json();
-        throw new Error(errorData.error?.message || `Error al borrar los datos antiguos de la pestaña "${tabName}".`);
-      }
-
-      // Formulate the transaction entries
-      const sortedTransactions = [...filteredTransactions].sort((a, b) => {
-        return a.date.localeCompare(b.date);
-      });
-
-      const cols = ['Fecha', 'Tipo', 'Categoría', 'Monto', 'Descripción', 'ID'];
-      const rows = sortedTransactions.map(t => [
-        t.date,
-        t.type === 'expense' ? 'Gasto' : t.type === 'income' ? 'Ingreso' : t.type === 'refund' ? 'Reembolso' : 'Ahorro',
-        t.category,
-        t.amount,
-        t.description || '',
-        t.id
-      ]);
-
-      const values = [cols, ...rows];
-
-      // Update values in range tabName + '!A1'
-      const updateRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(tabName)}!A1?valueInputOption=USER_ENTERED`, {
-        method: 'PUT',
-        headers: headers,
-        body: JSON.stringify({
-          range: `${tabName}!A1`,
-          majorDimension: 'ROWS',
-          values: values
-        })
-      });
-
-      if (!updateRes.ok) {
-        const errorData = await updateRes.json();
-        throw new Error(errorData.error?.message || 'Error al guardar los datos en las celdas.');
-      }
-
-      // Save back to Firestore
-      const lastSyncedStr = new Date().toLocaleString('es-AR');
-      await setDoc(doc(db, `users/${user.uid}/settings/googlesheets`), {
-        id: spreadsheetId,
-        url: webViewLink,
-        lastSynced: lastSyncedStr,
-        customTabName: tabName
-      });
-
-      showToast(`¡Sincronización exitosa en la pestaña "${tabName}"!`, 'success');
-      return true;
-    } catch (error) {
-      console.error("Error syncing Google Sheets:", error);
-      setSheetsSyncError(error instanceof Error ? error.message : 'Error desconocido al sincronizar.');
-      return false;
-    } finally {
-      setIsSyncingSheets(false);
-    }
-  };
-
   // Chart Data
   const topExpenseCategories = useMemo(() => topCategories(timeFilteredTransactions, 'expense', 5), [timeFilteredTransactions]);
 
@@ -1910,8 +1404,6 @@ export default function App() {
     // If a box is expanded, show its categories
     return boxBreakdown || [];
   }, [expandedBox, filteredTransactions, boxBreakdown]);
-
-  const COLORS = ['#f87171', '#fb923c', '#fbbf24', '#a3e635', '#34d399', '#2dd4bf', '#38bdf8', '#818cf8', '#c084fc', '#f472b6'];
 
   const rangeInvalid = timeFilter === 'custom' && isRangeInvalid(startDate, endDate);
   const activePeriodLabel = formatPeriodLabel(timeFilter, startDate, endDate);
@@ -2651,146 +2143,21 @@ export default function App() {
         )}
 
         {activeTab === 'history' && (
-          <>
-            <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 overflow-hidden">
-              <div className="px-5 sm:px-6 py-4 border-b border-zinc-100 dark:border-zinc-800 space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold">Historial</h2>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-2.5 py-1 rounded-full truncate">
-                    {historyTransactions.length} {historyTransactions.length === 1 ? 'movimiento' : 'movimientos'} · {activePeriodLabel}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5" role="group" aria-label="Tipo de movimiento">
-                    {HISTORY_TYPE_CHIPS.map(({ value, label }) => {
-                      const active = (expandedBox === 'balance' ? null : expandedBox) === value;
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            setExpandedBox(value);
-                            setCategoryFilter(null);
-                          }}
-                          className={`shrink-0 px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${
-                            active
-                              ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                              : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-300 dark:border-zinc-700 dark:hover:bg-zinc-800'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="relative">
-                    <select
-                      aria-label="Categoría"
-                      value={categoryFilter?.name ?? ''}
-                      onChange={(e) => {
-                        const name = e.target.value;
-                        const types: TransactionType[] = expandedBox && expandedBox !== 'balance' ? [expandedBox] : ['expense', 'income', 'refund', 'saving'];
-                        setCategoryFilter(name ? { name, types } : null);
-                      }}
-                      className={`appearance-none pl-3 pr-8 py-1.5 rounded-full text-sm font-medium border outline-none focus:ring-2 focus:ring-emerald-500 transition-colors ${
-                        categoryFilter
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-700'
-                          : 'bg-white text-zinc-600 border-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:border-zinc-700'
-                      }`}
-                    >
-                      <option value="">Todas las categorías</option>
-                      {categoryFilter && !historyCategories.includes(categoryFilter.name) && (
-                        <option value={categoryFilter.name}>{categoryFilter.name}</option>
-                      )}
-                      {historyCategories.map((name) => (
-                        <option key={name} value={name}>{name}</option>
-                      ))}
-                    </select>
-                    <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
-                  </div>
-                  {categoryFilter && (
-                    <button
-                      type="button"
-                      onClick={() => setCategoryFilter(null)}
-                      className="flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
-                    >
-                      <X size={14} />
-                      Quitar categoría
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-                  <div className="flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800/50 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 transition-all duration-200 w-full sm:w-72">
-                    <Search size={16} className="text-zinc-400 dark:text-zinc-500" />
-                    <input
-                      type="text"
-                      placeholder="Buscar por categoría o descripción"
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className="bg-transparent text-sm text-zinc-700 dark:text-zinc-300 outline-none w-full min-w-0"
-                    />
-                    {searchTerm && (
-                      <button onClick={() => setSearchTerm('')} aria-label="Borrar búsqueda" className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200">
-                        <X size={14} />
-                      </button>
-                    )}
-                  </div>
-                  {historyTransactions.length > 0 && (
-                    <label className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedTransactionIds.length === historyTransactions.length && historyTransactions.length > 0}
-                        onChange={toggleAllTransactionsSelection}
-                        className="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100 cursor-pointer"
-                      />
-                      Seleccionar todos
-                    </label>
-                  )}
-                  {selectedTransactionIds.length > 0 && (
-                    <button
-                      onClick={handleDeleteSelected}
-                      className="text-sm flex items-center gap-1.5 bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 px-3 py-1.5 rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
-                    >
-                      <Trash2 size={14} />
-                      Eliminar ({selectedTransactionIds.length})
-                    </button>
-                  )}
-                </div>
-              </div>
-              
-              {historyTransactions.length === 0 ? (
-                <div className="p-12 text-center flex flex-col items-center justify-center text-zinc-500 dark:text-zinc-400">
-                  <div className="bg-zinc-50 dark:bg-zinc-800 p-4 rounded-full mb-4">
-                    <Wallet size={32} className="text-zinc-300 dark:text-zinc-600" />
-                  </div>
-                  <p className="text-lg font-medium text-zinc-900 dark:text-zinc-100 mb-1">No hay transacciones</p>
-                  {categoryFilter || (expandedBox && expandedBox !== 'balance') || searchTerm ? (
-                    <>
-                      <p className="text-sm">No hay movimientos con estos filtros en este período.</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCategoryFilter(null);
-                          setExpandedBox(null);
-                          setSearchTerm('');
-                        }}
-                        className="mt-4 text-sm font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
-                      >
-                        Quitar filtros
-                      </button>
-                    </>
-                  ) : (
-                    <p className="text-sm">No se encontraron registros para este período.</p>
-                  )}
-                </div>
-              ) : (
-                <div className="divide-y divide-zinc-100 dark:divide-zinc-800 ">
-                  {historyTransactions.map((t) => renderTransactionRow(t, true))}
-                </div>
-              )}
-            </div>
-          </>
+          <HistoryTab
+            historyTransactions={historyTransactions}
+            historyCategories={historyCategories}
+            activePeriodLabel={activePeriodLabel}
+            expandedBox={expandedBox}
+            setExpandedBox={setExpandedBox}
+            categoryFilter={categoryFilter}
+            setCategoryFilter={setCategoryFilter}
+            searchTerm={searchTerm}
+            setSearchTerm={setSearchTerm}
+            selectedTransactionIds={selectedTransactionIds}
+            toggleAllTransactionsSelection={toggleAllTransactionsSelection}
+            handleDeleteSelected={handleDeleteSelected}
+            renderTransactionRow={renderTransactionRow}
+          />
         )}
 
         {activeTab === 'fixed' && (
@@ -2840,107 +2207,21 @@ export default function App() {
         )}
 
         {activeTab === 'analysis' && (
-          <>
-            <div className="flex items-center justify-between gap-3 rounded-3xl border border-emerald-200/70 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-5 py-3 sm:py-4">
-              <div className="min-w-0">
-                <p className="font-semibold text-emerald-900 dark:text-emerald-100">Resumen del mes</p>
-                <p className="hidden sm:block text-sm text-emerald-800/80 dark:text-emerald-200/70">Una imagen o texto con lo principal, para mandar por WhatsApp.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowMonthSummary(true)}
-                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white"
-              >
-                <Share2 size={16} />
-                Compartir
-              </button>
-            </div>
-            {filteredTransactions.length === 0 && (
-              <div className="bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
-                <p className="font-medium text-zinc-900 dark:text-zinc-100 mb-1">No hay movimientos para analizar</p>
-                <p>Probá con otro período o cargá algunos movimientos.</p>
-              </div>
-            )}
-        {filteredTransactions.length > 0 && analysisData && (
-          <AnalysisSummary
-            current={analysisData.current}
-            previous={analysisData.previous}
-            compareLabel={analysisData.compareLabel}
+          <AnalysisTab
+            analysisData={analysisData}
+            chartPieData={chartPieData}
+            filteredTransactions={filteredTransactions}
+            balance={balance}
+            expandedBox={expandedBox}
+            activePeriodLabel={activePeriodLabel}
+            isDarkMode={isDarkMode}
+            compactNumber={compactNumber}
+            formatCurrency={formatCurrency}
+            formatDisplayValue={formatDisplayValue}
+            setCategoryFilter={setCategoryFilter}
+            goToTab={goToTab}
+            openMonthSummary={() => setShowMonthSummary(true)}
           />
-        )}
-
-        {filteredTransactions.length > 0 && analysisData && (
-          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-            <div className="lg:col-span-3 bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4">
-                <div className="flex items-center gap-2">
-                  <BarChart3 size={20} className="text-zinc-400 dark:text-zinc-500" />
-                  <h2 className="text-lg font-semibold">Evolución mes a mes</h2>
-                </div>
-                <ul className="flex items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400" aria-label="Últimos 6 meses">
-                  <li className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" />Ingresos</li>
-                  <li className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-rose-500" />Gastos</li>
-                  <li className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-violet-500" />Ahorros</li>
-                </ul>
-              </div>
-              <div className="h-[280px] w-full">
-                <Suspense fallback={<ChartFallback />}>
-                  <MonthlyEvolutionChart data={analysisData.months} isDarkMode={isDarkMode} compactNumber={compactNumber} formatCurrency={formatCurrency} />
-                </Suspense>
-              </div>
-            </div>
-
-            <div className="lg:col-span-2 bg-white dark:bg-zinc-900 rounded-3xl shadow-[0_1px_3px_rgba(16,24,40,0.06)] border border-zinc-200/70 dark:border-zinc-800 p-5 sm:p-6">
-              <div className="flex items-center gap-2 mb-4">
-                <PieChartIcon size={20} className="text-zinc-400 dark:text-zinc-500" />
-                <h2 className="text-lg font-semibold">
-                  {expandedBox === 'saving' ? 'Distribución de Ahorros' : 
-                   expandedBox === 'income' ? 'Distribución de Ingresos' : 
-                   expandedBox === 'expense' ? 'Distribución de Gastos' : 
-                   expandedBox === 'refund' ? 'Distribución de Reembolsos' : 'Gastos y ahorros por categoría'}
-                </h2>
-              </div>
-              {chartPieData.length > 0 && (
-                <p className="-mt-2 mb-3 text-xs text-zinc-500 dark:text-zinc-400">Tocá una barra para ver sus movimientos.</p>
-              )}
-              {chartPieData.length > 0 ? (
-                <div className="h-[280px] w-full">
-                  <Suspense fallback={<ChartFallback />}>
-                    <DistributionBarChart
-                      data={chartPieData}
-                      colors={COLORS}
-                      isDarkMode={isDarkMode}
-                      formatDisplayValue={formatDisplayValue}
-                      onSelect={(name) => {
-                        setCategoryFilter({
-                          name,
-                          types: expandedBox && expandedBox !== 'balance' ? [expandedBox] : ['expense', 'saving'],
-                        });
-                        goToTab('history');
-                      }}
-                    />
-                  </Suspense>
-                </div>
-              ) : (
-                <div className="h-[280px] flex items-center justify-center text-zinc-500 dark:text-zinc-400 text-center">
-                  No hay datos registrados para analizar en esta sección.
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {filteredTransactions.length > 0 && (
-          <LazySection quiet>
-            <FinancialAnalysis 
-              transactions={filteredTransactions} 
-              balance={balance} 
-              periodLabel={activePeriodLabel} 
-              expandedBox={expandedBox}
-            />
-          </LazySection>
-        )}
-          </>
         )}
       </main>
 
@@ -2992,616 +2273,62 @@ export default function App() {
       )}
 
       {isAddOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4" onClick={closeAddSheet}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={editingId ? 'Editar movimiento' : 'Nuevo movimiento'}
-            onClick={(event) => event.stopPropagation()}
-            className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl shadow-2xl animate-in slide-in-from-bottom-4 duration-200"
-          >
-            <div className="sticky top-0 z-10 bg-white dark:bg-zinc-900 px-5 pt-3 pb-3 border-b border-zinc-100 dark:border-zinc-800">
-              <div className="sm:hidden mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold">{editingId ? 'Editar movimiento' : 'Nuevo movimiento'}</h2>
-                <button onClick={closeAddSheet} aria-label="Cerrar" className="p-2 -mr-2 rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
-                  <X size={20} />
-                </button>
-              </div>
-            </div>
-            <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-              
-              <form onSubmit={handleSubmit} className="space-y-5">
-                {/* Type Selector */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setType('expense')}
-                    className={`py-2 text-sm font-medium rounded-lg transition-colors ${
-                      type === 'expense' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300'
-                    }`}
-                  >
-                    Gasto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setType('income')}
-                    className={`py-2 text-sm font-medium rounded-lg transition-colors ${
-                      type === 'income' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300'
-                    }`}
-                  >
-                    Ingreso
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setType('refund')}
-                    className={`py-2 text-sm font-medium rounded-lg transition-colors ${
-                      type === 'refund' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300'
-                    }`}
-                  >
-                    Reembolso
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setType('saving')}
-                    className={`py-2 text-sm font-medium rounded-lg transition-colors ${
-                      type === 'saving' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300'
-                    }`}
-                  >
-                    Ahorro
-                  </button>
-                </div>
-
-                {/* Amount */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Monto</label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <span className="text-zinc-500 dark:text-zinc-400 sm:text-sm">$</span>
-                      </div>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        required
-                        value={amount}
-                        onChange={(e) => setAmount(e.target.value)}
-                        className="block w-full pl-7 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-100 transition-all outline-none"
-                        placeholder="0.00"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Moneda</label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <DollarSign size={16} className="text-zinc-400 dark:text-zinc-500" />
-                      </div>
-                      <select
-                        value={currency}
-                        onChange={(e) => setCurrency(e.target.value as 'ARS' | 'USD')}
-                        className="block w-full pl-10 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-100 transition-all outline-none appearance-none"
-                      >
-                        <option value="ARS">ARS (Pesos)</option>
-                        <option value="USD">USD (Dólares)</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {currency === 'USD' && (
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-2 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl">
-                      <button
-                        type="button"
-                        onClick={() => setRateType('blue')}
-                        className={`flex-1 py-1.5 text-[10px] uppercase tracking-wider font-bold rounded-lg transition-all ${
-                          rateType === 'blue' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'
-                        }`}
-                      >
-                        Blue
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRateType('mep')}
-                        className={`flex-1 py-1.5 text-[10px] uppercase tracking-wider font-bold rounded-lg transition-all ${
-                          rateType === 'mep' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'
-                        }`}
-                      >
-                        MEP
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRateType('custom')}
-                        className={`flex-1 py-1.5 text-[10px] uppercase tracking-wider font-bold rounded-lg transition-all ${
-                          rateType === 'custom' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'
-                        }`}
-                      >
-                        Propio
-                      </button>
-                    </div>
-
-                    {rateType === 'custom' ? (
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                          <Edit2 size={14} className="text-zinc-400 dark:text-zinc-500" />
-                        </div>
-                        <input
-                          type="number"
-                          value={customRate}
-                          onChange={(e) => setCustomRate(e.target.value)}
-                          className="block w-full pl-10 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 outline-none text-sm"
-                          placeholder="Tipo de cambio acordado"
-                        />
-                      </div>
-                    ) : (
-                      <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded-xl border border-blue-100 dark:border-blue-800/50 flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300 text-sm">
-                          <RefreshCw size={14} className={isFetchingRate ? 'animate-spin' : ''} />
-                          <span>Cambio {rateType === 'blue' ? 'Blue' : 'MEP'}: <strong>{formatCurrency(exchangeRate)}</strong></span>
-                        </div>
-                        <div className="text-blue-700 dark:text-blue-300 text-sm font-medium">
-                          Total: {formatCurrency(Number(amount) * exchangeRate)}
-                        </div>
-                      </div>
-                    )}
-                    
-                    {rateType === 'custom' && Number(amount) > 0 && Number(customRate) > 0 && (
-                      <div className="px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400 flex justify-between bg-zinc-50 dark:bg-zinc-800/50 rounded-lg">
-                        <span>Total convertido:</span>
-                        <span className="font-semibold text-zinc-900 dark:text-zinc-100">{formatCurrency(Number(amount) * Number(customRate))}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Category */}
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Categoría</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <Tag size={16} className="text-zinc-400 dark:text-zinc-500" />
-                    </div>
-                    {isCustomCategory ? (
-                      <div className="flex items-center">
-                        <input
-                          type="text"
-                          required
-                          value={customCategoryName}
-                          onChange={(e) => setCustomCategoryName(e.target.value)}
-                          className="block w-full pl-10 pr-10 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-100 transition-all outline-none"
-                          placeholder="Escribe tu categoría..."
-                          autoFocus
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCustomCategory(false);
-                            setCustomCategoryName('');
-                            setCategory(DEFAULT_CATEGORIES[type][0]);
-                          }}
-                          className="absolute right-2 p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded-lg transition-colors"
-                        >
-                          <X size={16} />
-                        </button>
-                      </div>
-                    ) : (
-                      <select
-                        value={category}
-                        onChange={(e) => {
-                          if (e.target.value === 'custom_new') {
-                            setIsCustomCategory(true);
-                          } else {
-                            setCategory(e.target.value);
-                          }
-                        }}
-                        className="block w-full pl-10 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-100 transition-all outline-none appearance-none"
-                      >
-                        {sortCategories([...DEFAULT_CATEGORIES[type], ...(customCategories[type] || [])]).map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                        <option value="custom_new" className="font-semibold text-zinc-900 dark:text-zinc-100">
-                          + Agregar personalizada...
-                        </option>
-                      </select>
-                    )}
-                  </div>
-                </div>
-
-                {/* Description */}
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Descripción (Opcional)</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <AlignLeft size={16} className="text-zinc-400 dark:text-zinc-500" />
-                    </div>
-                    <input
-                      type="text"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      className="block w-full pl-10 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-100 transition-all outline-none"
-                      placeholder="Ej. Cena con amigos"
-                    />
-                  </div>
-                </div>
-
-                {/* Date */}
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Fecha</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <Calendar size={16} className="text-zinc-400 dark:text-zinc-500" />
-                    </div>
-                    <input
-                      type="date"
-                      required
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="block w-full pl-10 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-100 transition-all outline-none"
-                    />
-                  </div>
-                </div>
-
-                {!editingId && (
-                  <div className="mt-2 space-y-3">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        id="recurring"
-                        checked={isRecurring}
-                        onChange={(e) => setIsRecurring(e.target.checked)}
-                        className="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-zinc-100"
-                      />
-                      <label htmlFor="recurring" className="text-sm text-zinc-700 dark:text-zinc-300 cursor-pointer">
-                        Hacer recurrente (mensual)
-                      </label>
-                    </div>
-
-                    {isRecurring && (
-                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-3 space-y-3">
-                        <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg" role="radiogroup" aria-label="Duración">
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={recurringMode === 'forever'}
-                            onClick={() => setRecurringMode('forever')}
-                            className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
-                              recurringMode === 'forever' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'
-                            }`}
-                          >
-                            Todos los meses
-                          </button>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={recurringMode === 'installments'}
-                            onClick={() => setRecurringMode('installments')}
-                            className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
-                              recurringMode === 'installments' ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'
-                            }`}
-                          >
-                            En cuotas
-                          </button>
-                        </div>
-
-                        {recurringMode === 'installments' && (
-                          <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                            Cantidad de cuotas
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              min={2}
-                              max={120}
-                              step={1}
-                              value={installmentCount}
-                              onChange={(e) => setInstallmentCount(e.target.value)}
-                              className="mt-1 block w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-sm text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100"
-                            />
-                          </label>
-                        )}
-
-                        <p className="text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">
-                          {recurringMode === 'installments'
-                            ? parsedInstallments
-                              ? `El monto es por cuota. Esta carga es la cuota 1 de ${parsedInstallments}; las otras ${parsedInstallments - 1} se agregan el día ${dayFromIsoDate(date) || '—'} de cada mes y después se termina sola. Si la fecha es de un mes anterior, también se cargan las cuotas que ya pasaron.`
-                              : 'Poné entre 2 y 120 cuotas.'
-                            : `Se agrega el día ${dayFromIsoDate(date) || '—'} de cada mes hasta que lo finalices.`}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 text-white py-3 px-4 rounded-xl hover:bg-emerald-700 transition-colors font-semibold mt-2"
-                  >
-                    {editingId ? <RefreshCw size={18} /> : <Plus size={18} />}
-                    {editingId ? 'Guardar cambios' : 'Agregar'}
-                  </button>
-                  {editingId && (
-                    <button
-                      type="button"
-                      onClick={closeAddSheet}
-                      className="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 py-3 px-4 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium mt-2"
-                    >
-                      Cancelar
-                    </button>
-                  )}
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
+        <AddMovementSheet
+          type={type} setType={setType}
+          amount={amount} setAmount={setAmount}
+          category={category} setCategory={setCategory}
+          isCustomCategory={isCustomCategory} setIsCustomCategory={setIsCustomCategory}
+          customCategoryName={customCategoryName} setCustomCategoryName={setCustomCategoryName}
+          customCategories={customCategories}
+          description={description} setDescription={setDescription}
+          date={date} setDate={setDate}
+          currency={currency} setCurrency={setCurrency}
+          rateType={rateType} setRateType={setRateType}
+          customRate={customRate} setCustomRate={setCustomRate}
+          exchangeRate={exchangeRate} isFetchingRate={isFetchingRate}
+          isRecurring={isRecurring} setIsRecurring={setIsRecurring}
+          recurringMode={recurringMode} setRecurringMode={setRecurringMode}
+          installmentCount={installmentCount} setInstallmentCount={setInstallmentCount}
+          parsedInstallments={parsedInstallments}
+          editingId={editingId}
+          formatCurrency={formatCurrency}
+          handleSubmit={handleSubmit}
+          closeAddSheet={closeAddSheet}
+        />
       )}
       
       {showSheetsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-2xl p-6 max-w-lg w-full shadow-xl border border-zinc-200 dark:border-zinc-800 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-4 mb-4">
-              <div className="flex items-center gap-2">
-                <FileSpreadsheet className="text-emerald-600 dark:text-emerald-400" size={24} />
-                <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">Configurar Google Sheets</h3>
-              </div>
-              <button 
-                onClick={() => setShowSheetsModal(false)}
-                className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              {sheetConfig ? (
-                <div className="bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 rounded-xl p-4 text-xs space-y-1.5">
-                  <p className="font-semibold text-emerald-800 dark:text-emerald-300">Planilla actualmente vinculada:</p>
-                  <p className="text-zinc-600 dark:text-zinc-400 truncate">
-                    <span className="font-medium text-zinc-700 dark:text-zinc-300">Enlace: </span>
-                    <a href={sheetConfig.url} target="_blank" rel="noopener noreferrer" className="underline hover:text-emerald-600">
-                      {sheetConfig.url}
-                    </a>
-                  </p>
-                  <p className="text-zinc-500 dark:text-zinc-400">
-                    <span className="font-medium text-zinc-700 dark:text-zinc-300">Pestaña activa: </span>
-                    "{sheetConfig.customTabName || 'Control de Finanzas'}"
-                  </p>
-                  {sheetConfig.lastSynced && (
-                    <p className="text-zinc-500 dark:text-zinc-400">
-                      <span className="font-medium text-zinc-700 dark:text-zinc-300">Última sincronización: </span>
-                      {sheetConfig.lastSynced}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-4 text-xs text-zinc-600 dark:text-zinc-400">
-                  No hay ninguna planilla vinculada. Si dejas el enlace vacío, buscaremos o crearemos una planilla llamada <span className="font-semibold text-zinc-800 dark:text-zinc-200">"Mis Finanzas Personales"</span> de forma automática.
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Enlace o ID de tu planilla existente (opcional):
-                </label>
-                <input
-                  type="text"
-                  placeholder="https://docs.google.com/spreadsheets/d/.../edit"
-                  value={customSheetsUrlOrId}
-                  onChange={(e) => setCustomSheetsUrlOrId(e.target.value)}
-                  className="w-full text-sm bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-zinc-800 dark:text-zinc-100 placeholder-zinc-400"
-                />
-                <p className="text-[10px] text-zinc-400 dark:text-zinc-500">
-                  Pega la URL de tu planilla de finanzas personal para vincular el sistema directamente a ella.
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Nombre de la pestaña para exportar datos:
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: Control de Finanzas"
-                  value={customTabName}
-                  onChange={(e) => setCustomTabName(e.target.value)}
-                  className="w-full text-sm bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-zinc-800 dark:text-zinc-100 placeholder-zinc-400"
-                />
-                <p className="text-[10px] text-zinc-400 dark:text-zinc-500">
-                  Se creará esta pestaña en tu planilla (si no existe) y se sincronizarán únicamente los registros en ella. El resto de las pestañas no se verán afectadas.
-                </p>
-              </div>
-
-              <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-900/40 rounded-xl p-3 text-[11px] text-amber-800 dark:text-amber-400 leading-relaxed">
-                <span className="font-semibold block mb-0.5">⚠️ Nota importante sobre permisos de Google:</span>
-                Como esta aplicación es de uso personal y se encuentra en desarrollo, la primera vez que intentes sincronizar verás una advertencia de Google ("Google no verificó esta app"). Haz clic en <span className="font-bold">Configuración Avanzada</span> y luego en <span className="font-bold">Ir a [Nombre de App] (no seguro)</span> para autorizar la sincronización de archivos.
-              </div>
-
-              {importProgress && (
-                <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 rounded-xl p-3 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2 animate-pulse">
-                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-emerald-500 border-t-transparent" />
-                  <span>{importProgress}</span>
-                </div>
-              )}
-
-              {customSheetsUrlOrId && (
-                <div className="border border-zinc-150 dark:border-zinc-800 rounded-xl p-4 space-y-3 bg-zinc-50/50 dark:bg-zinc-800/20">
-                  <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Recuperación e Importación de datos</p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                    Si tienes transacciones guardadas en tu planilla y deseas recuperarlas en esta aplicación tras iniciar sesión, haz clic aquí. Se leerá el archivo y se cargarán los registros en la base de datos de Firebase instantáneamente.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={importFromGoogleSheets}
-                    disabled={isImportingSheets || isSyncingSheets || isSavingConfig}
-                    className="w-full py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-                  >
-                    <Download size={14} className={isImportingSheets ? "animate-spin" : ""} />
-                    <span>{isImportingSheets ? 'Importando desde Sheets...' : 'Importar / Recuperar datos desde Sheets'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-t border-zinc-100 dark:border-zinc-800 pt-4 mt-6">
-              <div>
-                {sheetConfig && (
-                  <button
-                    onClick={handleDisconnectSheets}
-                    className="text-xs text-red-600 dark:text-red-400 hover:underline font-medium"
-                  >
-                    Desvincular planilla
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center justify-end gap-3 flex-wrap sm:flex-nowrap">
-                <button
-                  onClick={() => setShowSheetsModal(false)}
-                  className="px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-xs font-semibold"
-                >
-                  Cerrar
-                </button>
-                <button
-                  onClick={saveSheetsConfigOnly}
-                  disabled={isSavingConfig || isSyncingSheets || isImportingSheets}
-                  className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-950 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-white transition-colors text-xs font-semibold disabled:opacity-50"
-                  title="Guarda la ID de la planilla en tu base de datos Firebase sin sobrescribir ningún dato en Sheets"
-                >
-                  {isSavingConfig ? 'Vinculando...' : 'Vincular sin Sincronizar'}
-                </button>
-                <button
-                  onClick={async () => {
-                    if (filteredTransactions.length === 0) {
-                      const keepGoing = await askConfirm({
-                        title: 'Sincronizar con la lista vacía',
-                        message: 'Tu lista actual de transacciones está vacía. Si sincronizás ahora, se borrarán los datos de la pestaña de Sheets para que coincidan. Si querés recuperar tus datos de Sheets, usá el botón «Importar / Recuperar datos desde Sheets» de más arriba.',
-                        confirmLabel: 'Sincronizar vacía',
-                      });
-                      if (!keepGoing) {
-                        return;
-                      }
-                    }
-                    const ok = await syncToGoogleSheets(customSheetsUrlOrId, customTabName);
-                    if (ok) {
-                      setShowSheetsModal(false);
-                    }
-                  }}
-                  disabled={isSyncingSheets || isSavingConfig || isImportingSheets}
-                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-                  title="Sobrescribe los datos de la hoja en Sheets con tus transacciones de Firebase"
-                >
-                  {isSyncingSheets ? (
-                    <>
-                      <FileSpreadsheet size={14} className="animate-spin" />
-                      <span>Sincronizando...</span>
-                    </>
-                  ) : (
-                    <span>Exportar y Sincronizar</span>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <SheetsModal
+          sheetConfig={sheetConfig}
+          customSheetsUrlOrId={customSheetsUrlOrId}
+          setCustomSheetsUrlOrId={setCustomSheetsUrlOrId}
+          customTabName={customTabName}
+          setCustomTabName={setCustomTabName}
+          importProgress={importProgress}
+          isImportingSheets={isImportingSheets}
+          isSyncingSheets={isSyncingSheets}
+          isSavingConfig={isSavingConfig}
+          importFromGoogleSheets={importFromGoogleSheets}
+          handleDisconnectSheets={handleDisconnectSheets}
+          saveSheetsConfigOnly={saveSheetsConfigOnly}
+          syncToGoogleSheets={syncToGoogleSheets}
+          filteredCount={filteredTransactions.length}
+          askConfirm={askConfirm}
+          onClose={() => setShowSheetsModal(false)}
+        />
       )}
 
       {showDeleteConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 max-w-md w-full shadow-xl border border-zinc-200 dark:border-zinc-800">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="bg-red-100 dark:bg-red-900/30 p-3 rounded-full text-red-600 dark:text-red-400">
-                <Trash2 size={24} />
-              </div>
-              <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">Eliminar Transacciones</h3>
-            </div>
-            
-            <p className="text-zinc-600 dark:text-zinc-400 mb-6 leading-relaxed">
-              ¿Estás seguro de que deseas eliminar las {selectedTransactionIds.length} transacciones seleccionadas? Esta acción no se puede deshacer.
-            </p>
-
-            <div className="flex justify-end gap-3">
-              <button 
-                onClick={() => setShowDeleteConfirmModal(false)} 
-                className="px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium"
-              >
-                Cancelar
-              </button>
-              <button 
-                onClick={executeDeleteSelected} 
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-medium transition-colors"
-              >
-                Sí, eliminar
-              </button>
-            </div>
-          </div>
-        </div>
+        <DeleteSelectedModal
+          count={selectedTransactionIds.length}
+          onCancel={() => setShowDeleteConfirmModal(false)}
+          onConfirm={executeDeleteSelected}
+        />
       )}
 
-      {confirmDialog && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" role="dialog" aria-modal="true">
-          <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 max-w-md w-full shadow-xl border border-zinc-200 dark:border-zinc-800">
-            <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-3">{confirmDialog.title}</h3>
-            <p className="text-zinc-600 dark:text-zinc-400 mb-6 leading-relaxed">{confirmDialog.message}</p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => closeConfirm(false)}
-                className="px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={() => closeConfirm(true)}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors"
-              >
-                {confirmDialog.confirmLabel}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {confirmDialog && <ConfirmDialog dialog={confirmDialog} closeConfirm={closeConfirm} />}
 
-      {/* Toast Notification HUD */}
-      <div className="fixed bottom-[calc(9.5rem+env(safe-area-inset-bottom))] lg:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-full z-[60] flex flex-col gap-3 sm:max-w-sm pointer-events-none">
-        {toasts.map(t => (
-          <div
-            key={t.id}
-            className={`pointer-events-auto p-4 rounded-2xl shadow-lg border text-sm font-medium flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-5 duration-300 ${
-              t.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200 border-emerald-100 dark:border-emerald-900/50'
-                : t.type === 'error'
-                ? 'bg-rose-50 dark:bg-rose-950/90 text-rose-800 dark:text-rose-200 border-rose-100 dark:border-rose-900/50'
-                : 'bg-zinc-800/95 dark:bg-zinc-900/95 text-zinc-100 dark:text-zinc-200 border-zinc-700/50'
-            }`}
-          >
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-              {t.type === 'success' && <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />}
-              {t.type === 'error' && <div className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />}
-              {t.type === 'info' && <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />}
-              <span>{t.message}</span>
-            </div>
-            {t.action && (
-              <button
-                onClick={() => {
-                  t.action?.onClick();
-                  setToasts(prev => prev.filter(item => item.id !== t.id));
-                }}
-                className="font-semibold underline underline-offset-2 whitespace-nowrap"
-              >
-                {t.action.label}
-              </button>
-            )}
-            <button
-              onClick={() => setToasts(prev => prev.filter(item => item.id !== t.id))}
-              className="text-zinc-400 hover:text-zinc-100 transition-colors"
-              aria-label="Cerrar aviso"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        ))}
-      </div>
+      <ToastStack toasts={toasts} dismiss={dismissToast} />
 
     </div>
   );
