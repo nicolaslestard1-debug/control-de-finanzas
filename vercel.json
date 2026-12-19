@@ -2,11 +2,11 @@
   "routes": [
     {
       "src": "/__/auth/(.*)",
-      "dest": "https://gen-lang-client-0033257050.firebaseapp.com/__/auth/$1"
+      "dest": "https://control-de-finanzas-1990d.firebaseapp.com/__/auth/$1"
     },
     {
       "src": "/__/firebase/(.*)",
-      "dest": "https://gen-lang-client-0033257050.firebaseapp.com/__/firebase/$1"
+      "dest": "https://control-de-finanzas-1990d.firebaseapp.com/__/firebase/$1"
     },
     { "handle": "filesystem" },
     { "src": "/(.*)", "dest": "/index.html" }
