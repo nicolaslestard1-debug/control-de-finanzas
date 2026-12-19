@@ -69,6 +69,34 @@ export async function addSharedExpense(user: ApiUser, groupId: string, expense: 
   await waitForWrite(addDoc(collection(db, 'sharedGroups', groupId, 'expenses'), { ...data, createdAt: serverTimestamp() }).then(() => undefined), late('add expense'));
 }
 
+// Copia gastos (ya armados y revisados por planImport). Cada uno tiene un id fijo: si se repite, se pisa a sí mismo.
+// Van de a pocos documentos sueltos (no en lote) para que las reglas de Firebase revisen cada uno por separado.
+export async function importSharedExpenses(user: ApiUser, groupId: string, docs: (NewSharedExpense & { id: string })[]): Promise<void> {
+  if (isLocalUser(user)) {
+    const all = readLocalShared();
+    const bucket = (all.expenses[groupId] ??= {});
+    for (const item of docs) {
+      if (bucket[item.id]) continue;
+      bucket[item.id] = { ...item, groupId, createdBy: user.uid, createdAt: new Date().toISOString() };
+    }
+    writeLocalShared(all);
+    return;
+  }
+  for (let i = 0; i < docs.length; i += 10) {
+    const chunk = docs.slice(i, i + 10);
+    await waitForWrite(
+      Promise.all(
+        chunk.map(({ id, kind, description, amount, paidBy, splitAmong, date }) =>
+          setDoc(doc(db, 'sharedGroups', groupId, 'expenses', id), {
+            groupId, kind, description, amount, paidBy, splitAmong, date, createdBy: user.uid, createdAt: serverTimestamp(),
+          }),
+        ),
+      ).then(() => undefined),
+      late('import expenses'),
+    );
+  }
+}
+
 export async function deleteSharedExpense(user: ApiUser, groupId: string, expenseId: string): Promise<void> {
   if (isLocalUser(user)) {
     const all = readLocalShared();

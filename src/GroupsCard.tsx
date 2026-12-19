@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { serverTimestamp } from 'firebase/firestore';
-import { ArrowRight, Check, ChevronRight, Copy, Link2, LogOut, Plus, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, Copy, Link2, LogOut, Plus, Share2, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { formatTransactionDate, localIsoDate } from './dates';
 import {
   ME,
@@ -13,9 +13,10 @@ import {
   type GroupExpense,
 } from './groups';
 import { useGroups } from './useGroups';
+import { cleanMapping, planImport, suggestMapping, type Mapping } from './groupMigration';
 import { useSharedGroups } from './useSharedGroups';
 import {
-  addSharedExpense, createSharedGroup, deleteSharedExpense, deleteSharedGroup, leaveSharedGroup, setInviteOpen,
+  addSharedExpense, createSharedGroup, deleteSharedExpense, deleteSharedGroup, importSharedExpenses, leaveSharedGroup, setInviteOpen,
   type ApiUser,
 } from './sharedGroupsApi';
 import {
@@ -85,6 +86,7 @@ export default function GroupsCard(props: Props) {
   const [name, setName] = useState('');
   const [people, setPeople] = useState('');
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const [importHint, setImportHint] = useState<string | null>(null);
 
   const myUid = user?.uid ?? '';
   const items = useMemo<GroupItem[]>(() => {
@@ -102,6 +104,23 @@ export default function GroupsCard(props: Props) {
     );
   }, [groups, expenses, sharedDocs, expensesByGroup, myUid]);
   const openItem = items.find((item) => item.group.id === openGroupId) ?? null;
+  const personalItems = items.filter((item) => !item.shared);
+
+  // Crea un grupo compartido nuevo con el mismo nombre. El grupo personal no se toca.
+  const migrate = async (personalId: string) => {
+    if (!user) return;
+    const original = items.find((item) => item.group.id === personalId);
+    if (!original) return;
+    try {
+      const id = await createSharedGroup(user as ApiUser, original.group.name);
+      setImportHint(personalId);
+      setOpenGroupId(id);
+      showToast('Listo. Invitá a los demás con el link y, cuando se hayan sumado, traé los gastos.');
+    } catch (error) {
+      console.error('Error creating shared group from personal', error);
+      showToast('No se pudo crear el grupo compartido. Probá de nuevo.', 'error');
+    }
+  };
 
   const createGroup = async () => {
     if (!user) return;
@@ -257,7 +276,13 @@ export default function GroupsCard(props: Props) {
           group={openItem.group}
           expenses={openItem.expenses}
           shared={openItem.shared}
-          onClose={() => setOpenGroupId(null)}
+          personalItems={personalItems}
+          importHint={importHint}
+          onMigrate={migrate}
+          onClose={() => {
+            setOpenGroupId(null);
+            setImportHint(null);
+          }}
         />
       )}
     </div>
@@ -275,7 +300,18 @@ function GroupDetail({
   expenseCategories,
   showToast,
   shared,
-}: Props & { group: Group; expenses: GroupExpense[]; shared: SharedInfo | null; onClose: () => void }) {
+  personalItems,
+  importHint,
+  onMigrate,
+}: Props & {
+  group: Group;
+  expenses: GroupExpense[];
+  shared: SharedInfo | null;
+  personalItems: { group: Group; expenses: GroupExpense[] }[];
+  importHint: string | null;
+  onMigrate: (personalId: string) => Promise<void>;
+  onClose: () => void;
+}) {
   // Quien ya se fue de un grupo compartido sigue en las cuentas, pero no se le pueden cargar gastos nuevos.
   const activeMembers = group.members.filter((member) => !member.left);
   const memberIds = activeMembers.map((member) => member.id);
@@ -291,6 +327,7 @@ function GroupDetail({
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmMigrate, setConfirmMigrate] = useState(false);
 
   const myUid = shared?.myUid ?? user?.uid ?? '';
   const isOwner = !!shared && shared.doc.ownerUid === myUid;
@@ -703,7 +740,35 @@ function GroupDetail({
             </section>
           )}
 
+          {shared && user && personalItems.length > 0 && (
+            <ImportSection
+              user={user as ApiUser}
+              shared={shared}
+              group={group}
+              personalItems={personalItems}
+              hint={importHint}
+              formatCurrency={formatCurrency}
+              showToast={showToast}
+            />
+          )}
+
           <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-3">
+            {!shared && (confirmMigrate ? (
+              <div className="space-y-2">
+                <p className="text-sm text-zinc-600 dark:text-zinc-300">
+                  Se crea un grupo compartido nuevo con el mismo nombre, para invitar a los demás con un link. Este grupo y sus gastos quedan como están; después podés traer los gastos al nuevo.
+                </p>
+                <div className="flex gap-2 justify-end">
+                  <button type="button" onClick={() => setConfirmMigrate(false)} className={secondary}>No</button>
+                  <button type="button" onClick={() => onMigrate(group.id)} className={primary}>Sí, crear el compartido</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setConfirmMigrate(true)} className="inline-flex items-center gap-1 text-xs font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100">
+                <Share2 size={12} />
+                Pasar a compartido
+              </button>
+            ))}
             {shared && !isOwner && (
               confirmLeave ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -735,5 +800,134 @@ function GroupDetail({
         </div>
       </div>
     </div>
+  );
+}
+
+// Trae los gastos de un grupo personal a este grupo compartido. Solo suma; no borra ni cambia nada del grupo personal.
+function ImportSection({
+  user, shared, group, personalItems, hint, formatCurrency, showToast,
+}: {
+  user: ApiUser;
+  shared: SharedInfo;
+  group: Group;
+  personalItems: { group: Group; expenses: GroupExpense[] }[];
+  hint: string | null;
+  formatCurrency: (value: number) => string;
+  showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+}) {
+  const initial = () =>
+    (hint && personalItems.find((item) => item.group.id === hint)?.group.id) ||
+    personalItems.find((item) => item.group.name.trim().toLowerCase() === group.name.trim().toLowerCase())?.group.id ||
+    '';
+  const [open, setOpen] = useState(!!hint);
+  const [personalId, setPersonalId] = useState<string>(initial);
+  const [mapping, setMapping] = useState<Mapping>({});
+  const [busy, setBusy] = useState(false);
+
+  const personal = personalItems.find((item) => item.group.id === personalId) ?? null;
+  const others = group.members.filter((member) => member.id !== ME && !member.left);
+
+  // Al elegir el grupo personal se proponen las cuentas cuyo nombre coincide.
+  useEffect(() => {
+    setMapping(personal ? suggestMapping(personal.group, group) : {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personalId, shared.doc.memberUids.join(',')]);
+
+  const plan = useMemo(
+    () => (personal ? planImport({ personal: personal.group, expenses: personal.expenses, shared: shared.doc, existing: shared.expenses, mapping, myUid: shared.myUid }) : null),
+    [personal, shared.doc, shared.expenses, mapping, shared.myUid],
+  );
+
+  const assign = (memberId: string, uid: string) => {
+    // Una cuenta no puede ser dos nombres: si ya la tenía otro, queda sin asignar.
+    const next: Mapping = { ...mapping };
+    if (uid) for (const key of Object.keys(next)) if (next[key] === uid) next[key] = '';
+    next[memberId] = uid;
+    setMapping(cleanMapping(next));
+  };
+
+  const run = async () => {
+    if (!plan || plan.docs.length === 0 || busy) return;
+    setBusy(true);
+    try {
+      await importSharedExpenses(user, group.id, plan.docs);
+      showToast(`Se trajeron ${plan.docs.length} gastos al grupo.`);
+    } catch (error) {
+      console.error('Error importing expenses', error);
+      showToast('No se pudieron traer todos los gastos. Probá de nuevo: los que ya pasaron no se repiten.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label="Traer gastos" className="space-y-2">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Traer los gastos de un grupo personal</h4>
+      {!open ? (
+        <button type="button" onClick={() => setOpen(true)} className={secondary}>Traer gastos…</button>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Los demás tienen que haberse sumado antes con el link. Se copian los gastos y el grupo personal queda igual.
+          </p>
+          <div>
+            <label className={label} htmlFor="import-personal">Grupo personal</label>
+            <select id="import-personal" value={personalId} onChange={(event) => setPersonalId(event.target.value)} className={input}>
+              <option value="">Elegí un grupo…</option>
+              {personalItems.map((item) => (
+                <option key={item.group.id} value={item.group.id}>{item.group.name}</option>
+              ))}
+            </select>
+          </div>
+          {personal && plan && (
+            <>
+              {personal.group.members.filter((member) => member.id !== ME).length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300">¿Quién es cada persona?</p>
+                  {personal.group.members.filter((member) => member.id !== ME).map((member) => (
+                    <div key={member.id} className="flex items-center gap-2">
+                      <span className="text-sm text-zinc-800 dark:text-zinc-200 w-28 shrink-0 truncate">{member.name}</span>
+                      <select
+                        aria-label={`Cuenta de ${member.name}`}
+                        value={mapping[member.id] ?? ''}
+                        onChange={(event) => assign(member.id, event.target.value)}
+                        className={`${input} min-w-0 flex-1`}
+                      >
+                        <option value="">No traer sus gastos</option>
+                        {others.map((other) => (
+                          <option key={other.id} value={other.id}>{other.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="rounded-xl bg-zinc-50 dark:bg-zinc-800/50 p-3 text-xs text-zinc-600 dark:text-zinc-300 space-y-1" aria-live="polite">
+                <p>Se traerían <strong>{plan.docs.length}</strong> de {plan.total} gastos.</p>
+                {plan.noAccount > 0 && <p>{plan.noAccount} quedan afuera porque incluyen a alguien sin cuenta asignada.</p>}
+                {plan.alreadyThere > 0 && <p>{plan.alreadyThere} ya estaban traídos.</p>}
+                {plan.invalid > 0 && <p>{plan.invalid} tienen un monto o una fecha que no se puede copiar.</p>}
+                {plan.docs.length > 0 && (
+                  <ul className="pt-1">
+                    {plan.balances.map((item) => {
+                      const text = balanceText(item.value, formatCurrency);
+                      return (
+                        <li key={item.id} className="flex justify-between">
+                          <span>{item.id === ME ? 'Vos' : item.name}</span>
+                          <span className={text.className}>{text.text}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+              <button type="button" onClick={run} disabled={plan.docs.length === 0 || busy} className={primary}>
+                {busy ? 'Trayendo…' : `Traer ${plan.docs.length} gastos`}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
