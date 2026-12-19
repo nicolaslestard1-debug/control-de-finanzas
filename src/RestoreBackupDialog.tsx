@@ -84,7 +84,7 @@ export function RestoreBackupDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div role="dialog" aria-modal="true" aria-label="Restaurar copia de seguridad" className="bg-white dark:bg-zinc-900 rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto shadow-xl border border-zinc-200 dark:border-zinc-800">
+      <div role="dialog" aria-modal="true" aria-label="Restaurar copia de seguridad" className="bg-white dark:bg-zinc-900 rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto overflow-x-hidden shadow-xl border border-zinc-200 dark:border-zinc-800">
         <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-4 mb-4">
           <div className="flex items-center gap-2">
             <ArchiveRestore className="text-emerald-600 dark:text-emerald-400" size={22} />

@@ -109,3 +109,18 @@ test('Análisis muestra los totales del período', async ({ page, request }) => 
   await expect(summary).toContainText('$ 10.000');
   await expect(summary).toContainText('$ 65.000');
 });
+
+test('Nuevo movimiento: la ventana no se corre hacia los costados', async ({ page }) => {
+  await openApp(page);
+  const dialog = await openNewMovement(page);
+  const fecha = dialog.locator('input[type="date"]');
+  await expect(fecha).toBeVisible();
+  const medidas = await dialog.evaluate((el) => {
+    const d = el.querySelector('input[type="date"]') as HTMLElement;
+    const box = el.getBoundingClientRect();
+    const campo = d.getBoundingClientRect();
+    return { sobra: el.scrollWidth - el.clientWidth, campoSeSale: campo.right - box.right };
+  });
+  expect(medidas.sobra).toBeLessThanOrEqual(0);
+  expect(medidas.campoSeSale).toBeLessThanOrEqual(0);
+});
