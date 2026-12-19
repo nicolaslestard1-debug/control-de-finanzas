@@ -1647,7 +1647,7 @@ export default function App() {
         rangeInvalid={rangeInvalid} isPinned={isPinned} pinnedPeriod={pinnedPeriod}
         pinPeriod={pinPeriod} unpinPeriod={unpinPeriod} restorePinnedPeriod={restorePinnedPeriod}
         openAddSheet={openAddSheet} showExportDropdown={showExportDropdown} setShowExportDropdown={setShowExportDropdown}
-        exportToCSV={exportToCSV} exportToExcel={exportToExcel} exportBackup={exportBackup} openRestore={() => setShowRestore(true)}
+        exportToCSV={exportToCSV} exportToExcel={exportToExcel} exportBackup={exportBackup} openRestore={() => setShowRestore(true)} openWelcome={() => setShowWelcome(true)}
         sheetConfig={sheetConfig} isSyncingSheets={isSyncingSheets} syncToGoogleSheets={syncToGoogleSheets}
         setShowSheetsModal={setShowSheetsModal} handleLogin={handleLogin} handleLogout={handleLogout}
         isOnline={isOnline} showSyncing={showSyncing}
