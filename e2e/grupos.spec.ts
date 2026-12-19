@@ -109,3 +109,61 @@ test('Link de invitación con valores raros se ignora', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Secciones' }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Invitación a un grupo' })).toHaveCount(0);
 });
+
+test('Pasar un grupo personal a compartido: se traen los gastos sin duplicar y el personal queda igual', async ({ page }) => {
+  await openApp(page);
+  await goTo(page, 'Grupos');
+  await nuevoGrupo(page, 'Asado', 'Solo para mí', 'Juan, Ana');
+  const personal = detalle(page, 'Asado');
+  await personal.getByLabel('Qué').fill('Carne');
+  await personal.getByLabel('Monto').fill('300');
+  await personal.getByRole('button', { name: 'Agregar gasto' }).click();
+  await expect(personal.getByText('Carne').first()).toBeVisible();
+
+  // Con confirmación: se crea un grupo compartido nuevo.
+  await personal.getByRole('button', { name: 'Pasar a compartido' }).click();
+  await expect(personal.getByText('quedan como están')).toBeVisible();
+  await personal.getByRole('button', { name: 'Sí, crear el compartido' }).click();
+  const shared = page.getByRole('dialog', { name: 'Grupo Asado' });
+  await expect(shared.getByLabel('Link de invitación')).toBeVisible();
+  await expect(shared.getByRole('region', { name: 'Traer gastos' })).toBeVisible();
+  await shared.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+  // Juan y Ana se suman (simulado: en local no hay otra cuenta real).
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('finanzas_local_shared') || '{}');
+    const group = Object.values(data.groups)[0] as { memberUids: string[]; members: Record<string, { name: string }> };
+    group.memberUids.push('u-juan', 'u-ana');
+    group.members['u-juan'] = { name: 'Juan' };
+    group.members['u-ana'] = { name: 'Ana Gómez' };
+    localStorage.setItem('finanzas_local_shared', JSON.stringify(data));
+  });
+  await page.reload();
+  await goTo(page, 'Grupos');
+  await page.getByRole('button', { name: /Asado/ }).filter({ hasText: 'Compartido' }).click();
+  const d = page.getByRole('dialog', { name: 'Grupo Asado' });
+  const traer = d.getByRole('region', { name: 'Traer gastos' });
+  await traer.getByRole('button', { name: 'Traer gastos…' }).click();
+  await expect(traer.getByLabel('Grupo personal')).toHaveValue(/.+/); // mismo nombre: ya viene elegido
+  await expect(traer.getByLabel('Cuenta de Juan')).toHaveValue('u-juan');
+  await expect(traer.getByLabel('Cuenta de Ana')).toHaveValue('u-ana');
+  await expect(traer.getByText(/Se traerían 1 de 1 gastos/)).toBeVisible();
+
+  // Sin asignar a Juan, el gasto queda afuera.
+  await traer.getByLabel('Cuenta de Juan').selectOption('');
+  await expect(traer.getByText(/Se traerían 0 de 1/)).toBeVisible();
+  await expect(traer.getByText(/quedan afuera/)).toBeVisible();
+  await traer.getByLabel('Cuenta de Juan').selectOption('u-juan');
+
+  await traer.getByRole('button', { name: 'Traer 1 gastos' }).click();
+  await expect(d.getByText('Carne').first()).toBeVisible();
+  await expect(traer.getByText(/Se traerían 0 de 1/)).toBeVisible();
+  await expect(traer.getByText(/1 ya estaban traídos/)).toBeVisible();
+  await expect(traer.getByRole('button', { name: 'Traer 0 gastos' })).toBeDisabled();
+  await expect(d.getByText('Te deben $ 200,00').first()).toBeVisible();
+
+  // El grupo personal sigue con su gasto.
+  await d.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await page.getByRole('button', { name: /Asado/ }).filter({ hasNotText: 'Compartido' }).click();
+  await expect(detalle(page, 'Asado').getByText('Carne').first()).toBeVisible();
+});
