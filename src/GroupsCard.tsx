@@ -466,7 +466,7 @@ function GroupDetail({
         aria-modal="true"
         aria-label={`Grupo ${group.name}`}
         onClick={(event) => event.stopPropagation()}
-        className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xl"
+        className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto overflow-x-hidden overscroll-x-none bg-white dark:bg-zinc-900 rounded-t-2xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xl"
       >
         <div className="sticky top-0 z-10 bg-white dark:bg-zinc-900 px-5 pt-5 pb-3 border-b border-zinc-100 dark:border-zinc-800">
           <div className="flex items-start justify-between gap-3">

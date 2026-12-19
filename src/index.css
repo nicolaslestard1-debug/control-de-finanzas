@@ -16,3 +16,13 @@ body {
   overflow-x: clip;
   overscroll-behavior-x: none;
 }
+
+/* iPhone (Safari): el campo de fecha tiene un ancho mínimo propio y se sale del marco,
+   lo que hace que las ventanas se deslicen de costado. Se lo obliga a respetar el ancho disponible. */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 1.5em;
+}
