@@ -163,3 +163,13 @@ describe('ajustes', () => {
     expect(run(backup()).hasChanges).toBe(false);
   });
 });
+
+describe('dólares de un ahorro', () => {
+  it('vuelven con la copia, y se ignoran si no son un número o no es un ahorro', () => {
+    const plan = run(backup({ transactions: [
+      tx('a', { type: 'saving', usd: 500 }), tx('b', { type: 'saving', amount: -10, usd: -5 }),
+      tx('c', { type: 'saving', usd: 'mil' }), tx('d', { usd: 9 }), tx('e', { type: 'saving', usd: null }),
+    ] }));
+    expect(plan.writes.map((w) => w.data.usd)).toEqual([500, -5, undefined, undefined, undefined]);
+  });
+});

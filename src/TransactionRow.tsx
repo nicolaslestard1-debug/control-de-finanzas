@@ -1,5 +1,6 @@
 import { Edit2, Trash2 } from 'lucide-react';
 import { MovementAvatar } from './MovementAvatar';
+import { formatUsd, usdOf } from './savings';
 import { formatTransactionDate } from './dates';
 import type { Transaction } from './categories';
 
@@ -37,7 +38,10 @@ export function TransactionRow({ t, selectable, selectedTransactionIds, toggleTr
                                 <span className="hidden sm:inline shrink-0">•</span>
                               </>
                             )}
-                            <span className="whitespace-nowrap shrink-0">{formatTransactionDate(t.date)}</span>
+                            <span className="whitespace-nowrap shrink-0">
+                              {formatTransactionDate(t.date)}
+                              {usdOf(t) !== null && !t.description?.includes('US$') && ` · ${formatUsd(usdOf(t)!)}`}
+                            </span>
                           </div>
                         </div>
                       </div>

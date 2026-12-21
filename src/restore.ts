@@ -68,9 +68,10 @@ function cleanTransaction(raw: unknown, uid: string): { id: string; data: Record
   const date = validDay(raw.date);
   if (amount === null || !category || !date || !TYPES.includes(String(raw.type))) return null;
   const createdAt = isoStamp(raw.createdAt);
+  const usd = raw.type === 'saving' ? num(raw.usd) : null;
   return {
     id: raw.id,
-    data: { userId: uid, type: raw.type, amount, category, description: str(raw.description, 500) ?? '', date, ...(createdAt ? { createdAt } : {}) },
+    data: { userId: uid, type: raw.type, amount, category, description: str(raw.description, 500) ?? '', date, ...(usd ? { usd } : {}), ...(createdAt ? { createdAt } : {}) },
   };
 }
 

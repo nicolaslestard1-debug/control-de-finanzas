@@ -9,6 +9,7 @@ import type { Transaction, TransactionType } from './categories';
 import type { Cutoff } from './cycles';
 import QuickAddCard from './QuickAddCard';
 import type { RecurringRule } from './recurring';
+import { formatUsd } from './savings';
 import { StatCard, type StatCardProps } from './StatCard';
 import TopCategoriesCard from './TopCategoriesCard';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
@@ -20,7 +21,8 @@ type Props = {
   searchTerm: string;
   balance: number;
   totalSaving: number;
-  accumulatedSaving: number;
+  accumulatedSaving: { pesos: number; usd: number; hasUsd: boolean };
+  usdRate: number;
   totalIncome: number;
   totalExpense: number;
   totalRefund: number;
@@ -70,6 +72,7 @@ export function HomeTab({
   balance,
   totalSaving,
   accumulatedSaving,
+  usdRate,
   totalIncome,
   totalExpense,
   totalRefund,
@@ -123,6 +126,12 @@ export function HomeTab({
     if (!(totalIncome > 0)) return movementCount(kind);
     return `${Math.round((value / totalIncome) * 100)}% de tus ingresos`;
   };
+  // Con todo el historial a la vista y sin dólares, el total de arriba ya es el acumulado.
+  const { pesos, usd, hasUsd } = accumulatedSaving;
+  const savingLines = [
+    ...(showAccumulated || hasUsd ? [`${hasUsd ? 'En pesos' : 'Acumulado'} ${formatCurrency(pesos)}`] : []),
+    ...(hasUsd ? [`${formatUsd(usd)}${usdRate > 0 && usd > 0 ? ` (hoy ${formatCurrency(usd * usdRate)})` : ''}`] : []),
+  ];
   const renderStatCard = (props: Omit<StatCardProps, 'expandedBox' | 'setExpandedBox' | 'formatCurrency'>) => (
     <StatCard {...props} expandedBox={expandedBox} setExpandedBox={setExpandedBox} formatCurrency={formatCurrency} />
   );
@@ -154,8 +163,7 @@ export function HomeTab({
             icon: PiggyBank,
             value: totalSaving,
             hint: shareOfIncome('saving', totalSaving),
-            // Con todo el historial a la vista, el total de arriba ya es el acumulado.
-            extra: showAccumulated ? `Acumulado ${formatCurrency(accumulatedSaving)}` : undefined,
+            extra: savingLines,
             action: { label: 'Retirar', title: 'Retirar de ahorros', run: onWithdraw },
             adjust: {
               editing: isEditingSavings,

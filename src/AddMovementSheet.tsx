@@ -20,6 +20,7 @@ export function AddMovementSheet({
   rateType, setRateType,
   customRate, setCustomRate,
   exchangeRate, isFetchingRate,
+  usdInput, setUsdInput,
   isRecurring, setIsRecurring,
   recurringMode, setRecurringMode,
   installmentCount, setInstallmentCount,
@@ -41,6 +42,7 @@ export function AddMovementSheet({
   rateType: Rate; setRateType: (value: Rate) => void;
   customRate: string; setCustomRate: (value: string) => void;
   exchangeRate: number; isFetchingRate: boolean;
+  usdInput: string; setUsdInput: (value: string) => void;
   isRecurring: boolean; setIsRecurring: (value: boolean) => void;
   recurringMode: 'forever' | 'installments'; setRecurringMode: (value: 'forever' | 'installments') => void;
   installmentCount: string; setInstallmentCount: (value: string) => void;
@@ -152,6 +154,24 @@ export function AddMovementSheet({
                 </div>
               </div>
             </div>
+
+            {editingId && type === 'saving' && currency === 'ARS' && (
+              <div>
+                <label htmlFor="movement-usd" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">¿Eran dólares? ¿Cuántos? (opcional)</label>
+                <input
+                  id="movement-usd"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  value={usdInput}
+                  onChange={(e) => setUsdInput(e.target.value)}
+                  className="block w-full px-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 outline-none"
+                  placeholder="US$"
+                />
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">El monto en pesos no cambia.</p>
+              </div>
+            )}
 
             {currency === 'USD' && (
               <div className="space-y-3">

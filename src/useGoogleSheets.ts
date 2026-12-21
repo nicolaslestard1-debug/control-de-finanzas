@@ -295,7 +295,10 @@ export function useGoogleSheets({
 
         // Save to Firestore
         const txPath = `users/${user.uid}/transactions/${txId}`;
+        // La planilla no trae los dólares: si el ahorro ya los tenía anotados, se conservan.
+        const dollars = txType === 'saving' ? transactions.find((t) => t.id === txId)?.usd : undefined;
         await setDoc(doc(db, txPath), {
+          ...(dollars ? { usd: dollars } : {}),
           userId: user.uid,
           type: txType,
           amount: amountVal,
