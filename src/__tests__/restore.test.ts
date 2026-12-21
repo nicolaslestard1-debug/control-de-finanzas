@@ -173,3 +173,13 @@ describe('dólares de un ahorro', () => {
     expect(plan.writes.map((w) => w.data.usd)).toEqual([500, -5, undefined, undefined, undefined]);
   });
 });
+
+describe('metas de ahorro', () => {
+  const goals = { enabled: true, items: [{ id: 'g', name: 'Viaje', target: 1000, currency: 'USD', category: '' }] };
+  it('vuelven solo si no hay ninguna', () => {
+    expect(run(backup({ goals })).goals).toEqual(goals);
+    expect(run(backup()).goals).toBeNull();
+    const current = { ...empty(), goals: { enabled: false, items: [{ id: 'x', name: 'Otra', target: 5, currency: 'ARS' as const, category: '' }] } };
+    expect(run(backup({ goals }), current).goals).toBeNull();
+  });
+});

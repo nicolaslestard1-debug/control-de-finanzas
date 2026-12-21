@@ -12,6 +12,9 @@ import { SheetsModal } from './SheetsModal';
 import { AddMovementSheet } from './AddMovementSheet';
 import { HistoryTab } from './HistoryTab';
 import { HomeTab } from './HomeTab';
+import GoalsCard from './GoalsCard';
+import { cleanGoals, savingCategories, type Goals } from './goals';
+import { useGoals } from './useGoals';
 import { downloadCsv, downloadExcel } from './exportFiles';
 import { useExchangeRates } from './useExchangeRates';
 import { savedTotals, signedUsd, usdOf, type Withdrawal } from './savings';
@@ -389,6 +392,7 @@ export default function App() {
   };
 
   // Corte de mes guardado en la cuenta. Solo actualiza si cambió, para no mover el período elegido.
+  const goals = useGoals(user, isAuthReady);
   const applyLoadedCutoff = (next: Cutoff) => {
     setCutoff((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   };
@@ -859,6 +863,22 @@ export default function App() {
   };
 
   // Only writes the one budgets document; movements are just read to show progress.
+  const saveGoals = async (next: Goals): Promise<boolean> => {
+    if (!user) return false;
+    try {
+      await persistSet(`users/${user.uid}/settings/goals`, { ...cleanGoals(next), updatedAt: serverTimestamp() });
+      showToast(
+        !next.enabled ? 'Metas desactivadas. Si las volvés a activar, siguen ahí.' : goals.enabled ? 'Metas guardadas.' : 'Metas activadas: las tenés más abajo, en Inicio.',
+        'success',
+      );
+      return true;
+    } catch (error) {
+      console.error('Goals save error', error);
+      showToast('No se pudieron guardar las metas. Intentá de nuevo.', 'error');
+      return false;
+    }
+  };
+
   const saveBudgets = async (limits: BudgetLimits): Promise<boolean> => {
     if (!user) return false;
     try {
@@ -1176,13 +1196,12 @@ export default function App() {
   const handleIncomeAdjustment = () => adjustTotal('income', incomeInput, totalIncome, 'ingresos', () => setIsEditingIncome(false));
   const handleExpenseAdjustment = () => adjustTotal('expense', expenseInput, totalExpense, 'gastos', () => setIsEditingExpense(false));
 
-  const withdrawSavings = async (movement: Withdrawal & { date: string }) => {
+  const withdrawSavings = async (movement: Withdrawal & { date: string; category: string }) => {
     if (!user) return;
     try {
       await persistSet(`users/${user.uid}/transactions/${crypto.randomUUID()}`, {
         userId: user.uid,
         type: 'saving',
-        category: 'Ajuste',
         ...movement,
         createdAt: serverTimestamp()
       });
@@ -1314,7 +1333,7 @@ export default function App() {
       ]);
       const now = new Date();
       const backup = buildBackup(
-        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, periodCutoff: cutoff, dismissedSuggestions, groups, groupExpenses, ...(sharedGroups ? { sharedGroups } : {}) },
+        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, goals, periodCutoff: cutoff, dismissedSuggestions, groups, groupExpenses, ...(sharedGroups ? { sharedGroups } : {}) },
         now
       );
       downloadBackup(backup, backupFileName(now));
@@ -1338,6 +1357,7 @@ export default function App() {
       groupExpenseIds: ids(groupExpenses),
       customCategories,
       budgets: budgetLimits,
+      goals,
       cutoff,
       dismissed: dismissedSuggestions,
     };
@@ -1592,6 +1612,8 @@ export default function App() {
             totalSaving={totalSaving}
             accumulatedSaving={accumulatedSaving}
             usdRate={rates.blue}
+            goalsCard={goals.enabled ? <GoalsCard goals={goals} transactions={transactions} onSave={saveGoals} /> : null}
+            activateGoals={() => void saveGoals({ ...goals, enabled: true })}
             showAccumulated={timeFilter !== 'all' || !!searchTerm}
             totalIncome={totalIncome}
             totalExpense={totalExpense}
@@ -1768,6 +1790,7 @@ export default function App() {
       {showWithdraw && (
         <WithdrawSavingsDialog
           accumulated={accumulatedSaving}
+          categories={goals.enabled ? savingCategories(transactions) : []}
           rates={rates}
           formatCurrency={formatCurrency}
           onConfirm={withdrawSavings}

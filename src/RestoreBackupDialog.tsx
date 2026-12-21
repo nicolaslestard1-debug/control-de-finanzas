@@ -77,6 +77,7 @@ export function RestoreBackupDialog({
     ? [
         plan.categories && `${plan.categories.added} ${plan.categories.added === 1 ? 'categoría propia' : 'categorías propias'}`,
         plan.budgets && 'Tus presupuestos (todavía no tenías ninguno)',
+        plan.goals && 'Tus metas de ahorro (todavía no tenías ninguna)',
         plan.cutoff && 'Tu corte de mes (todavía no tenías uno)',
         plan.dismissed && `${plan.dismissed.added} ${plan.dismissed.added === 1 ? 'aviso descartado' : 'avisos descartados'}`,
       ].filter((line): line is string => !!line)
