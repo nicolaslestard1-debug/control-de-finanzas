@@ -34,6 +34,7 @@ import { NATURAL_CUTOFF, SPANS, cleanCutoff, cleanSpan, currentCycleKey, describ
 import { AppHeader, APP_TABS, type AppTab } from './AppHeader';
 import { TransactionRow } from './TransactionRow';
 import { StatCard, type StatCardProps } from './StatCard';
+import WithdrawSavingsDialog from './WithdrawSavingsDialog';
 import { categoryOptions, matchesCategory, type CategoryFilter } from './historyFilter';
 import { LoginScreen } from './LoginScreen';
 import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
@@ -230,6 +231,7 @@ export default function App() {
   // Savings Adjustment State
   const [isEditingSavings, setIsEditingSavings] = useState(false);
   const [savingsInput, setSavingsInput] = useState('');
+  const [showWithdraw, setShowWithdraw] = useState(false);
 
   // Income Adjustment State
   const [isEditingIncome, setIsEditingIncome] = useState(false);
@@ -1188,6 +1190,24 @@ export default function App() {
     }
   };
 
+  const withdrawSavings = async (movement: { amount: number; description: string; date: string }) => {
+    if (!user) return;
+    try {
+      await persistSet(`users/${user.uid}/transactions/${crypto.randomUUID()}`, {
+        userId: user.uid,
+        type: 'saving',
+        category: 'Ajuste',
+        ...movement,
+        createdAt: serverTimestamp()
+      });
+      setShowWithdraw(false);
+      showToast(`Retiro anotado: ${formatCurrency(-movement.amount)}.`, 'success');
+    } catch (error) {
+      console.error("Error withdrawing savings:", error);
+      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/transactions`);
+    }
+  };
+
   const handleIncomeAdjustment = async () => {
     if (!user || isNaN(Number(incomeInput))) return;
     
@@ -1717,6 +1737,7 @@ export default function App() {
             icon: PiggyBank,
             value: totalSaving,
             hint: shareOfIncome('saving', totalSaving),
+            action: { label: 'Retirar', title: 'Retirar de ahorros', run: () => setShowWithdraw(true) },
             adjust: {
               editing: isEditingSavings,
               title: 'Ajustar ahorros',
@@ -2072,6 +2093,16 @@ export default function App() {
             showToast={showToast}
           />
         </Suspense>
+      )}
+
+      {showWithdraw && (
+        <WithdrawSavingsDialog
+          totalSaving={totalSaving}
+          rates={rates}
+          formatCurrency={formatCurrency}
+          onConfirm={withdrawSavings}
+          onClose={() => setShowWithdraw(false)}
+        />
       )}
 
       {isAddOpen && (
