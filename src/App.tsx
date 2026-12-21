@@ -782,7 +782,8 @@ export default function App() {
   const handleEdit = (t: Transaction) => {
     setEditingId(t.id);
     setType(t.type);
-    setAmount(t.amount.toString());
+    // Un retiro o ajuste está guardado en negativo: se edita sin el signo y al guardar vuelve a restar.
+    setAmount(Math.abs(t.amount).toString());
     setDescription(t.description);
     setDate(t.date);
     
@@ -995,7 +996,12 @@ export default function App() {
       finalType = 'saving';
     }
 
-    if (isCustomCategory) {
+    const original = editingId ? transactions.find((t) => t.id === editingId) : undefined;
+    if (original && original.amount < 0 && original.type === finalType) finalAmount = -finalAmount;
+
+    // Al editar sin cambiar la categoría no hay nada nuevo para sumar a tus categorías.
+    const sameCategory = !!original && original.type === finalType && original.category === finalCategory;
+    if (isCustomCategory && !sameCategory) {
       const exists = DEFAULT_CATEGORIES[finalType].includes(finalCategory) || customCategories[finalType].includes(finalCategory);
       if (!exists) {
         const newCats = {
@@ -1899,6 +1905,7 @@ export default function App() {
           installmentCount={installmentCount} setInstallmentCount={setInstallmentCount}
           parsedInstallments={parsedInstallments}
           editingId={editingId}
+          subtracts={transactions.some((t) => t.id === editingId && t.amount < 0 && t.type === type)}
           formatCurrency={formatCurrency}
           handleSubmit={handleSubmit}
           closeAddSheet={closeAddSheet}
