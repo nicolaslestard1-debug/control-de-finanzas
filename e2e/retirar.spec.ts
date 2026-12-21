@@ -47,3 +47,25 @@ test('Un retiro se puede editar y sigue restando', async ({ page, request }) => 
   const store = await (await request.get('/api/data')).json();
   expect(JSON.stringify(store.customCategories ?? {})).not.toContain('Ajuste');
 });
+
+test('Ahorros: muestra lo del período y también el acumulado', async ({ page, request }) => {
+  await seed(request, [
+    { type: 'saving', amount: 300000, category: 'FCI', description: 'Viejo', date: '2024-01-10' },
+    { type: 'saving', amount: 50000, category: 'FCI', description: 'De hoy', date: todayAR() },
+  ]);
+  await openApp(page);
+  const tarjeta = page.getByRole('button', { name: 'Ahorros: ver detalle por categoría' });
+  await expect(tarjeta).toContainText('350.000');
+  await expect(tarjeta).not.toContainText('Acumulado');
+
+  await page.getByLabel('Período').filter({ visible: true }).first().selectOption('cycle');
+  await expect(tarjeta).toContainText('$ 50.000,00');
+  await expect(tarjeta).toContainText('Acumulado $ 350.000,00');
+
+  // El retiro se compara contra el acumulado, no contra el mes.
+  await page.getByRole('button', { name: 'Retirar de ahorros' }).click();
+  const d = page.getByRole('dialog', { name: 'Retirar de ahorros' });
+  await d.getByLabel(/Cuánto sacaste/).fill('100000');
+  await expect(d.getByText('$ 250.000,00')).toBeVisible();
+  await expect(d.getByText('va a quedar en negativo')).toHaveCount(0);
+});

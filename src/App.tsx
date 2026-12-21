@@ -12,6 +12,7 @@ import { SheetsModal } from './SheetsModal';
 import { AddMovementSheet } from './AddMovementSheet';
 import { HistoryTab } from './HistoryTab';
 import { HomeTab } from './HomeTab';
+import { totalSaved } from './savings';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import { AnalysisTab, loadFinancialAnalysis } from './AnalysisTab';
 import { ConfirmDialog, DeleteSelectedModal, ToastStack, useNotices } from './notices';
@@ -1344,6 +1345,9 @@ export default function App() {
     );
   }, [timeFilteredTransactions, filteredTransactions, searchTerm]);
 
+  // Todo lo ahorrado menos lo retirado, sin importar el período elegido.
+  const accumulatedSaving = useMemo(() => totalSaved(transactions), [transactions]);
+
   const boxBreakdown = useMemo(() => {
     if (!expandedBox || expandedBox === 'balance') return null;
     
@@ -1728,6 +1732,8 @@ export default function App() {
             searchTerm={searchTerm}
             balance={balance}
             totalSaving={totalSaving}
+            accumulatedSaving={accumulatedSaving}
+            showAccumulated={timeFilter !== 'all' || !!searchTerm}
             totalIncome={totalIncome}
             totalExpense={totalExpense}
             totalRefund={totalRefund}
@@ -1902,7 +1908,7 @@ export default function App() {
 
       {showWithdraw && (
         <WithdrawSavingsDialog
-          totalSaving={totalSaving}
+          accumulated={accumulatedSaving}
           rates={rates}
           formatCurrency={formatCurrency}
           onConfirm={withdrawSavings}

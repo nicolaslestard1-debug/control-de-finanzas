@@ -15,3 +15,9 @@ export function buildWithdrawal(value: number, currency: WithdrawCurrency, rate:
     description: currency === 'USD' ? `Retiro de ahorros (US$ ${usd(value)} a $ ${usd(rate)})` : 'Retiro de ahorros',
   };
 }
+
+// Todo lo ahorrado menos lo retirado, en pesos.
+export function totalSaved(transactions: { type: string; amount: number }[]): number {
+  const sum = transactions.reduce((total, t) => (t.type === 'saving' ? total + t.amount : total), 0);
+  return Math.round(sum * 100) / 100;
+}
