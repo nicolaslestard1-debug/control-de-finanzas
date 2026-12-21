@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, saved, seed, todayAR } from './helpers';
+import { expectSaved, goTo, openApp, rows, saved, seed, todayAR } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await seed(request, [{ type: 'saving', amount: 500000, category: 'FCI', description: 'Ahorro', date: todayAR() }]);
@@ -24,4 +24,26 @@ test('Retirar de ahorros en pesos y en dólares', async ({ page, request }) => {
   await d.getByRole('button', { name: 'Retirar', exact: true }).click();
   await expect.poll(async () => (await saved(request)).map((t) => t.amount)).toContain(-150000);
   await expect(page.getByRole('button', { name: 'Ahorros: ver detalle por categoría' })).toContainText('250.000');
+});
+
+test('Un retiro se puede editar y sigue restando', async ({ page, request }) => {
+  await seed(request, [
+    { type: 'saving', amount: 500000, category: 'FCI', description: 'Ahorro', date: todayAR() },
+    { type: 'saving', amount: -100000, category: 'Ajuste', description: 'Retiro de ahorros', date: todayAR() },
+  ]);
+  await openApp(page);
+  await goTo(page, 'Historial');
+  const row = rows(page).filter({ hasText: 'Retiro de ahorros' });
+  await row.hover();
+  await row.locator('[title="Editar"]').click();
+  const d = page.getByRole('dialog', { name: 'Editar movimiento' });
+  await expect(d.getByText('Es un retiro o un ajuste hacia abajo')).toBeVisible();
+  const monto = d.locator('input[type="number"]').first();
+  await expect(monto).toHaveValue('100000');
+  await monto.fill('80000');
+  await d.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(d).toBeHidden();
+  await expectSaved(request, (txs) => txs.some((t) => t.amount === -80000) && txs.some((t) => t.amount === 500000) && txs.length === 2);
+  const store = await (await request.get('/api/data')).json();
+  expect(JSON.stringify(store.customCategories ?? {})).not.toContain('Ajuste');
 });

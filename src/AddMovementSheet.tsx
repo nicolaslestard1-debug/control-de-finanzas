@@ -24,7 +24,7 @@ export function AddMovementSheet({
   recurringMode, setRecurringMode,
   installmentCount, setInstallmentCount,
   parsedInstallments,
-  editingId,
+  editingId, subtracts,
   formatCurrency,
   handleSubmit,
   closeAddSheet,
@@ -46,6 +46,7 @@ export function AddMovementSheet({
   installmentCount: string; setInstallmentCount: (value: string) => void;
   parsedInstallments: number | null;
   editingId: string | null;
+  subtracts: boolean; // se está editando un retiro o ajuste que resta
   formatCurrency: (value: number) => string;
   handleSubmit: (event: FormEvent) => void | Promise<void>;
   closeAddSheet: () => void;
@@ -130,6 +131,9 @@ export function AddMovementSheet({
                     placeholder="0.00"
                   />
                 </div>
+                {subtracts && (
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Es un retiro o un ajuste hacia abajo. Poné el monto sin el signo.</p>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Moneda</label>
