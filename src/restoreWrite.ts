@@ -65,6 +65,10 @@ export async function applyRestore(
     await helpers.persistSet(`users/${uid}/settings/budgets`, { limits: plan.budgets, updatedAt: helpers.stamp() });
     settingUndo.push(() => helpers.persistSet(`users/${uid}/settings/budgets`, { limits: {}, updatedAt: helpers.stamp() }));
   }
+  if (plan.goals) {
+    await helpers.persistSet(`users/${uid}/settings/goals`, { ...plan.goals, updatedAt: helpers.stamp() });
+    settingUndo.push(() => helpers.persistSet(`users/${uid}/settings/goals`, { enabled: false, items: [], ...current.goals, updatedAt: helpers.stamp() }));
+  }
   if (plan.cutoff) {
     await helpers.persistSet(`users/${uid}/settings/period`, { cutoff: plan.cutoff, updatedAt: helpers.stamp() });
     settingUndo.push(() => helpers.persistSet(`users/${uid}/settings/period`, { cutoff: current.cutoff, updatedAt: helpers.stamp() }));

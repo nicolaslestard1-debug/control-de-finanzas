@@ -6,10 +6,11 @@ import { buildWithdrawal, formatUsd, type WithdrawCurrency, type Withdrawal } fr
 type RateType = 'blue' | 'mep' | 'custom';
 
 type Props = {
+  categories: string[]; // con metas activas se puede elegir de qué ahorro sale
   accumulated: { pesos: number; usd: number };
   rates: { blue: number; mep: number };
   formatCurrency: (value: number) => string;
-  onConfirm: (movement: Withdrawal & { date: string }) => Promise<void>;
+  onConfirm: (movement: Withdrawal & { date: string; category: string }) => Promise<void>;
   onClose: () => void;
 };
 
@@ -19,11 +20,12 @@ const label = 'block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1';
 const toggle = (selected: boolean) =>
   `flex-1 py-2 text-sm font-medium rounded-lg ${selected ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'}`;
 
-export default function WithdrawSavingsDialog({ accumulated, rates, formatCurrency, onConfirm, onClose }: Props) {
+export default function WithdrawSavingsDialog({ categories, accumulated, rates, formatCurrency, onConfirm, onClose }: Props) {
   const [value, setValue] = useState('');
   const [currency, setCurrency] = useState<WithdrawCurrency>('ARS');
   const [rateType, setRateType] = useState<RateType>('blue');
   const [customRate, setCustomRate] = useState('');
+  const [category, setCategory] = useState('');
   const [date, setDate] = useState(localIsoDate());
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +45,7 @@ export default function WithdrawSavingsDialog({ accumulated, rates, formatCurren
     event.preventDefault();
     if (!movement || !date || busy) return;
     setBusy(true);
-    await onConfirm({ ...movement, date });
+    await onConfirm({ ...movement, date, category: category || 'Ajuste' });
     setBusy(false);
   };
 
@@ -90,6 +92,16 @@ export default function WithdrawSavingsDialog({ accumulated, rates, formatCurren
                 {rates[rateType] > 0 ? `Cotización de hoy: ${formatCurrency(rates[rateType])}` : 'No se pudo traer la cotización. Usá «Propio».'}
               </p>
             )}
+          </div>
+        )}
+
+        {categories.length > 0 && (
+          <div>
+            <label className={label} htmlFor="withdraw-category">¿De qué ahorro sale?</label>
+            <select id="withdraw-category" value={category} onChange={(event) => setCategory(event.target.value)} className={input}>
+              <option value="">Sin especificar</option>
+              {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
           </div>
         )}
 

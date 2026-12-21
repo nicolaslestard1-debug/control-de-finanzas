@@ -2,6 +2,7 @@
 // Este archivo solo calcula el plan (qué se agregaría); no escribe nada.
 import { cleanLimits, type BudgetLimits } from './budgets';
 import { cleanCutoff, NATURAL_CUTOFF, type Cutoff } from './cycles';
+import { cleanGoals, type Goals } from './goals';
 import { cleanDismissed } from './recurringSuggestions';
 import { calendarMonth } from './recurring';
 
@@ -20,6 +21,7 @@ export type RestoreCurrent = {
   groupExpenseIds: Set<string>;
   customCategories: Cats;
   budgets: BudgetLimits;
+  goals?: Goals;
   cutoff: Cutoff;
   dismissed: string[];
 };
@@ -31,6 +33,7 @@ export type RestorePlan = {
   writes: RestoreWrite[]; // documentos nuevos
   categories: { next: Cats; added: number } | null;
   budgets: BudgetLimits | null;
+  goals: Goals | null;
   cutoff: Cutoff | null;
   dismissed: { next: string[]; added: number } | null;
   /** Grupos compartidos que trae la copia: se informan, no se restauran. */
@@ -252,6 +255,8 @@ export function planRestore(data: Record<string, unknown>, current: RestoreCurre
   // Presupuestos y corte de mes: solo si todavía no hay ninguno guardado.
   const backupBudgets = cleanLimits(data.budgets);
   const budgets = Object.keys(current.budgets).length === 0 && Object.keys(backupBudgets).length > 0 ? backupBudgets : null;
+  const backupGoals = cleanGoals(data.goals);
+  const goals = !current.goals?.items.length && backupGoals.items.length > 0 ? backupGoals : null;
   const backupCutoff = cleanCutoff(data.periodCutoff);
   const cutoff = current.cutoff.kind === NATURAL_CUTOFF.kind && backupCutoff.kind !== 'natural' ? backupCutoff : null;
 
@@ -259,6 +264,6 @@ export function planRestore(data: Record<string, unknown>, current: RestoreCurre
   const newDismissed = backupDismissed.filter((key) => !current.dismissed.includes(key));
   const dismissed = newDismissed.length > 0 ? { next: [...current.dismissed, ...newDismissed], added: newDismissed.length } : null;
 
-  const hasChanges = writes.length > 0 || !!categories || !!budgets || !!cutoff || !!dismissed;
-  return { ok: true, plan: { counts, writes, categories, budgets, cutoff, dismissed, sharedGroups: arrayOf(data.sharedGroups).length, hasChanges } };
+  const hasChanges = writes.length > 0 || !!categories || !!budgets || !!goals || !!cutoff || !!dismissed;
+  return { ok: true, plan: { counts, writes, categories, budgets, goals, cutoff, dismissed, sharedGroups: arrayOf(data.sharedGroups).length, hasChanges } };
 }

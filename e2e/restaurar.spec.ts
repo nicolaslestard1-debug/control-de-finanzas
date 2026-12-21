@@ -146,3 +146,17 @@ test('La copia incluye los grupos compartidos y al restaurar avisa que no se toc
   await dialog.getByLabel('Archivo de la copia').setInputFiles({ name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(copiaGuardada)) });
   await expect(dialog.getByText('1 grupo compartido')).toBeVisible();
 });
+
+test('Restaurar: las metas de ahorro vuelven si no había ninguna, y Deshacer las saca', async ({ page, request }) => {
+  await seed(request, [tx(1, 'Uno')]);
+  await openApp(page);
+  const dialog = await abrirRestaurar(page);
+  const goals = { enabled: true, items: [{ id: 'g1', name: 'Viaje', target: 1000, currency: 'USD', category: '' }] };
+  await dialog.getByLabel('Archivo de la copia').setInputFiles(await archivo({ ...copia([fila('t0', 'Uno', 1)]), goals }));
+  await expect(dialog.getByText(/Tus metas de ahorro/)).toBeVisible();
+  await dialog.getByRole('button', { name: /^Agregar|^Restaurar/ }).click();
+  const tarjeta = page.getByRole('region', { name: 'Metas de ahorro' });
+  await expect(tarjeta.getByText('Viaje')).toBeVisible();
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect(tarjeta).toHaveCount(0);
+});

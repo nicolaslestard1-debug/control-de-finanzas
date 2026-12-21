@@ -7,6 +7,7 @@ export type BackupInput = {
   recurring: unknown[];
   customCategories: unknown;
   budgets: unknown;
+  goals?: unknown;
   periodCutoff?: unknown;
   dismissedSuggestions: unknown;
   groups: unknown[];

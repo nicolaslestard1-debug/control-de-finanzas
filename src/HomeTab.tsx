@@ -23,6 +23,8 @@ type Props = {
   totalSaving: number;
   accumulatedSaving: { pesos: number; usd: number; hasUsd: boolean };
   usdRate: number;
+  goalsCard: React.ReactNode; // null = metas apagadas
+  activateGoals: () => void;
   totalIncome: number;
   totalExpense: number;
   totalRefund: number;
@@ -73,6 +75,8 @@ export function HomeTab({
   totalSaving,
   accumulatedSaving,
   usdRate,
+  goalsCard,
+  activateGoals,
   totalIncome,
   totalExpense,
   totalRefund,
@@ -322,6 +326,12 @@ export function HomeTab({
                 <p className="col-span-full text-center py-8 text-zinc-500">No hay datos para mostrar en este período.</p>
               )}
             </div>
+            {expandedBox === 'saving' && !goalsCard && (
+              <p className="mt-5 text-sm text-zinc-500 dark:text-zinc-400">
+                ¿Ahorrás para algo en particular?{' '}
+                <button type="button" onClick={activateGoals} className="font-medium text-violet-700 dark:text-violet-300 hover:underline">Activar metas de ahorro</button>
+              </p>
+            )}
           </div>
         )}
 
@@ -332,6 +342,8 @@ export function HomeTab({
               onSave={saveQuickItems}
               formatCurrency={formatCurrency}
             />
+
+            {goalsCard}
 
             {!isDesktop && (
               <BudgetsCard
