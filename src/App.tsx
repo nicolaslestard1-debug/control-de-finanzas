@@ -19,6 +19,8 @@ import { ConfirmDialog, DeleteSelectedModal, ToastStack, useNotices } from './no
 import { waitForWrite } from './offline';
 import { backupFileName, buildBackup, downloadBackup } from './backup';
 import { loadGroupsForBackup } from './backupLoad';
+import { BackupReminder } from './BackupReminder';
+import { backupReminder, readBackupState, writeBackupState, type BackupState } from './backupReminder';
 import type { QuickItem, QuickType } from './quickEntry';
 import { cleanLimits, type BudgetLimits } from './budgets';
 import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from './recurringSuggestions';
@@ -230,6 +232,13 @@ export default function App() {
   const [isEditingSavings, setIsEditingSavings] = useState(false);
   const [savingsInput, setSavingsInput] = useState('');
   const [showWithdraw, setShowWithdraw] = useState(false);
+  const [backupState, setBackupState] = useState<BackupState>({});
+  useEffect(() => setBackupState(user ? readBackupState(user.uid) : {}), [user?.uid]);
+  const saveBackupState = (next: BackupState) => {
+    if (!user) return;
+    writeBackupState(user.uid, next);
+    setBackupState(next);
+  };
 
   // Income Adjustment State
   const [isEditingIncome, setIsEditingIncome] = useState(false);
@@ -783,7 +792,8 @@ export default function App() {
   const handleEdit = (t: Transaction) => {
     setEditingId(t.id);
     setType(t.type);
-    setAmount(t.amount.toString());
+    // Un retiro o ajuste está guardado en negativo: se edita sin el signo y al guardar vuelve a restar.
+    setAmount(Math.abs(t.amount).toString());
     setDescription(t.description);
     setDate(t.date);
     
@@ -996,7 +1006,12 @@ export default function App() {
       finalType = 'saving';
     }
 
-    if (isCustomCategory) {
+    const original = editingId ? transactions.find((t) => t.id === editingId) : undefined;
+    if (original && original.amount < 0 && original.type === finalType) finalAmount = -finalAmount;
+
+    // Al editar sin cambiar la categoría no hay nada nuevo para sumar a tus categorías.
+    const sameCategory = !!original && original.type === finalType && original.category === finalCategory;
+    if (isCustomCategory && !sameCategory) {
       const exists = DEFAULT_CATEGORIES[finalType].includes(finalCategory) || customCategories[finalType].includes(finalCategory);
       if (!exists) {
         const newCats = {
@@ -1414,6 +1429,7 @@ export default function App() {
         now
       );
       downloadBackup(backup, backupFileName(now));
+      saveBackupState({ lastAt: now.getTime() });
       showToast(`Copia descargada: ${backup.counts.transactions} movimientos, ${backup.counts.recurring} fijos y ${backup.counts.groups} grupos.`, 'success');
     } catch (error) {
       console.error('Backup error', error);
@@ -1636,6 +1652,8 @@ export default function App() {
     return <LoginScreen onLogin={handleLogin} isLoggingIn={isLoggingIn} loginError={loginError} invited={!!pendingJoin} />;
   }
 
+  const reminder = backupReminder(backupState, transactions.length);
+
   const renderTransactionRow = (t: Transaction, selectable: boolean) => (
     <React.Fragment key={t.id}><TransactionRow t={t} selectable={selectable} selectedTransactionIds={selectedTransactionIds} toggleTransactionSelection={toggleTransactionSelection} handleEdit={handleEdit} handleDelete={handleDelete} formatCurrency={formatCurrency} /></React.Fragment>
   );
@@ -1692,6 +1710,10 @@ export default function App() {
               onRestore={restorePinnedPeriod}
             />
           </div>
+        )}
+
+        {activeTab === 'home' && reminder && (
+          <BackupReminder days={reminder.days} onBackup={exportBackup} onSnooze={() => saveBackupState({ ...backupState, snoozedAt: Date.now() })} />
         )}
 
         {activeTab === 'home' && (
@@ -1905,6 +1927,7 @@ export default function App() {
           installmentCount={installmentCount} setInstallmentCount={setInstallmentCount}
           parsedInstallments={parsedInstallments}
           editingId={editingId}
+          subtracts={transactions.some((t) => t.id === editingId && t.amount < 0 && t.type === type)}
           formatCurrency={formatCurrency}
           handleSubmit={handleSubmit}
           closeAddSheet={closeAddSheet}
