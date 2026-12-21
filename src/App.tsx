@@ -12,6 +12,8 @@ import { SheetsModal } from './SheetsModal';
 import { AddMovementSheet } from './AddMovementSheet';
 import { HistoryTab } from './HistoryTab';
 import { HomeTab } from './HomeTab';
+import { downloadCsv, downloadExcel } from './exportFiles';
+import { useExchangeRates } from './useExchangeRates';
 import { totalSaved } from './savings';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import { AnalysisTab, loadFinancialAnalysis } from './AnalysisTab';
@@ -253,46 +255,7 @@ export default function App() {
 
   // Currency Conversion State
   const [currency, setCurrency] = useState<'ARS' | 'USD'>('ARS');
-  const [rates, setRates] = useState<{ blue: number, mep: number }>({ blue: 0, mep: 0 });
-  const [rateType, setRateType] = useState<'blue' | 'mep' | 'custom'>('blue');
-  const [customRate, setCustomRate] = useState<string>('');
-  const [isFetchingRate, setIsFetchingRate] = useState(false);
-
-  const exchangeRate = useMemo(() => {
-    if (rateType === 'custom') return Number(customRate) || 0;
-    return rates[rateType] || 0;
-  }, [rateType, customRate, rates]);
-
-  useEffect(() => {
-    const fetchRates = async () => {
-      setIsFetchingRate(true);
-      try {
-        const [blueRes, mepRes] = await Promise.all([
-          fetch('https://dolarapi.com/v1/dolares/blue'),
-          fetch('https://dolarapi.com/v1/dolares/bolsa')
-        ]);
-        
-        const newRates = { ...rates };
-        
-        if (blueRes.ok) {
-          const data = await blueRes.json();
-          newRates.blue = data.venta;
-        }
-        
-        if (mepRes.ok) {
-          const data = await mepRes.json();
-          newRates.mep = data.venta;
-        }
-        
-        setRates(newRates);
-      } catch (error) {
-        console.error("Error fetching exchange rates:", error);
-      } finally {
-        setIsFetchingRate(false);
-      }
-    };
-    fetchRates();
-  }, []);
+  const { rates, rateType, setRateType, customRate, setCustomRate, exchangeRate, isFetchingRate } = useExchangeRates();
 
   // Download the other tabs in the background once the app is idle, so they also
   // open without internet (the service worker keeps what was downloaded).
@@ -1172,36 +1135,34 @@ export default function App() {
     }
   };
 
-  const handleSavingsAdjustment = async () => {
-    if (!user || isNaN(Number(savingsInput))) return;
-    
-    const newTotal = Number(savingsInput);
-    const diff = newTotal - totalSaving;
-    
+  // Ajustar un total: se anota la diferencia como un movimiento más.
+  const adjustTotal = async (type: 'saving' | 'income' | 'expense', input: string, total: number, name: string, close: () => void) => {
+    if (!user || isNaN(Number(input))) return;
+    const diff = Number(input) - total;
     if (diff === 0) {
-      setIsEditingSavings(false);
+      close();
       return;
     }
-
     try {
-      const txId = crypto.randomUUID();
-      const txPath = `users/${user.uid}/transactions/${txId}`;
-      await persistSet(txPath, {
+      await persistSet(`users/${user.uid}/transactions/${crypto.randomUUID()}`, {
         userId: user.uid,
-        type: 'saving',
+        type,
         amount: diff,
         category: 'Ajuste',
-        description: 'Ajuste manual de ahorros',
+        description: `Ajuste manual de ${name}`,
         date: localIsoDate(),
         createdAt: serverTimestamp()
       });
-      setIsEditingSavings(false);
-      showToast('¡Ahorros ajustados con éxito!', 'success');
+      close();
+      showToast(`¡${name[0].toUpperCase()}${name.slice(1)} ajustados con éxito!`, 'success');
     } catch (error) {
-      console.error("Error adjusting savings:", error);
+      console.error(`Error adjusting ${type}:`, error);
       handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/transactions`);
     }
   };
+  const handleSavingsAdjustment = () => adjustTotal('saving', savingsInput, totalSaving, 'ahorros', () => setIsEditingSavings(false));
+  const handleIncomeAdjustment = () => adjustTotal('income', incomeInput, totalIncome, 'ingresos', () => setIsEditingIncome(false));
+  const handleExpenseAdjustment = () => adjustTotal('expense', expenseInput, totalExpense, 'gastos', () => setIsEditingExpense(false));
 
   const withdrawSavings = async (movement: { amount: number; description: string; date: string }) => {
     if (!user) return;
@@ -1217,68 +1178,6 @@ export default function App() {
       showToast(`Retiro anotado: ${formatCurrency(-movement.amount)}.`, 'success');
     } catch (error) {
       console.error("Error withdrawing savings:", error);
-      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/transactions`);
-    }
-  };
-
-  const handleIncomeAdjustment = async () => {
-    if (!user || isNaN(Number(incomeInput))) return;
-    
-    const newTotal = Number(incomeInput);
-    const diff = newTotal - totalIncome;
-    
-    if (diff === 0) {
-      setIsEditingIncome(false);
-      return;
-    }
-
-    try {
-      const txId = crypto.randomUUID();
-      const txPath = `users/${user.uid}/transactions/${txId}`;
-      await persistSet(txPath, {
-        userId: user.uid,
-        type: 'income',
-        amount: diff,
-        category: 'Ajuste',
-        description: 'Ajuste manual de ingresos',
-        date: localIsoDate(),
-        createdAt: serverTimestamp()
-      });
-      setIsEditingIncome(false);
-      showToast('¡Ingresos ajustados con éxito!', 'success');
-    } catch (error) {
-      console.error("Error adjusting income:", error);
-      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/transactions`);
-    }
-  };
-
-  const handleExpenseAdjustment = async () => {
-    if (!user || isNaN(Number(expenseInput))) return;
-    
-    const newTotal = Number(expenseInput);
-    const diff = newTotal - totalExpense;
-    
-    if (diff === 0) {
-      setIsEditingExpense(false);
-      return;
-    }
-
-    try {
-      const txId = crypto.randomUUID();
-      const txPath = `users/${user.uid}/transactions/${txId}`;
-      await persistSet(txPath, {
-        userId: user.uid,
-        type: 'expense',
-        amount: diff,
-        category: 'Ajuste',
-        description: 'Ajuste manual de gastos',
-        date: localIsoDate(),
-        createdAt: serverTimestamp()
-      });
-      setIsEditingExpense(false);
-      showToast('¡Gastos ajustados con éxito!', 'success');
-    } catch (error) {
-      console.error("Error adjusting expense:", error);
       handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/transactions`);
     }
   };
@@ -1386,37 +1285,7 @@ export default function App() {
     return formatCurrency(value);
   };
 
-  const exportToCSV = () => {
-    const headers = ['ID', 'Tipo', 'Monto', 'Categoría', 'Descripción', 'Fecha'];
-    
-    // Sort transactions by date, category, and amount
-    const sortedTransactions = [...filteredTransactions].sort((a, b) => {
-      // Date ascending
-      if (a.date !== b.date) return a.date.localeCompare(b.date);
-      // Category ascending
-      if (a.category !== b.category) return a.category.localeCompare(b.category);
-      // Amount descending
-      return b.amount - a.amount;
-    });
-
-    const rows = sortedTransactions.map(t => [
-      t.id,
-      t.type === 'expense' ? 'Gasto' : t.type === 'income' ? 'Ingreso' : t.type === 'refund' ? 'Reembolso' : 'Ahorro',
-      t.amount,
-      t.category,
-      `"${t.description.replace(/"/g, '""')}"`,
-      t.date
-    ]);
-    const csvContent = [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', 'finanzas.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const exportToCSV = () => downloadCsv(filteredTransactions);
 
   // Full copy of everything (movements, fixed, groups, categories) as a file. Read-only.
   const exportBackup = async () => {
@@ -1498,31 +1367,7 @@ export default function App() {
       showToast('No se pudo preparar el archivo de Excel. Revisá tu conexión e intentá de nuevo.', 'error');
       return;
     }
-    // Sort transactions by date, category, and amount
-    const sortedTransactions = [...filteredTransactions].sort((a, b) => {
-      // Date ascending
-      if (a.date !== b.date) return a.date.localeCompare(b.date);
-      // Category ascending
-      if (a.category !== b.category) return a.category.localeCompare(b.category);
-      // Amount descending
-      return b.amount - a.amount;
-    });
-
-    const data = sortedTransactions.map(t => ({
-      'Fecha': t.date,
-      'Tipo': t.type === 'expense' ? 'Gasto' : t.type === 'income' ? 'Ingreso' : t.type === 'refund' ? 'Reembolso' : 'Ahorro',
-      'Categoría': t.category,
-      'Monto': t.amount,
-      'Descripción': t.description,
-      'ID': t.id
-    }));
-
-    const worksheet = XLSX.utils.json_to_sheet(data);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Finanzas");
-
-    // Trigger download
-    XLSX.writeFile(workbook, "finanzas.xlsx");
+    downloadExcel(XLSX, filteredTransactions);
   };
 
   // Chart Data
