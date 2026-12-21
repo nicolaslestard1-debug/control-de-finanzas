@@ -1,6 +1,6 @@
 import { expect, type Page, type APIRequestContext } from '@playwright/test';
 
-export type SeedTx = { type: 'expense' | 'income' | 'refund' | 'saving'; amount: number; category: string; description: string; date: string };
+export type SeedTx = { type: 'expense' | 'income' | 'refund' | 'saving'; amount: number; category: string; description: string; date: string; usd?: number };
 
 export const emptyStore = () => ({
   transactions: {} as Record<string, unknown>,

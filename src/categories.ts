@@ -10,6 +10,7 @@ export interface Transaction {
   category: string;
   description: string;
   date: string;
+  usd?: number | null; // solo en ahorros: cuántos dólares fueron (negativo si es un retiro). `amount` sigue en pesos
   createdAt?: any;
 }
 

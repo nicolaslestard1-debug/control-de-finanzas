@@ -14,7 +14,7 @@ import { HistoryTab } from './HistoryTab';
 import { HomeTab } from './HomeTab';
 import { downloadCsv, downloadExcel } from './exportFiles';
 import { useExchangeRates } from './useExchangeRates';
-import { totalSaved } from './savings';
+import { savedTotals, signedUsd, usdOf, type Withdrawal } from './savings';
 import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import { AnalysisTab, loadFinancialAnalysis } from './AnalysisTab';
 import { ConfirmDialog, DeleteSelectedModal, ToastStack, useNotices } from './notices';
@@ -255,6 +255,7 @@ export default function App() {
 
   // Currency Conversion State
   const [currency, setCurrency] = useState<'ARS' | 'USD'>('ARS');
+  const [usdInput, setUsdInput] = useState(''); // al editar un ahorro: cuántos dólares eran
   const { rates, rateType, setRateType, customRate, setCustomRate, exchangeRate, isFetchingRate } = useExchangeRates();
 
   // Download the other tabs in the background once the app is idle, so they also
@@ -757,6 +758,8 @@ export default function App() {
     setType(t.type);
     // Un retiro o ajuste está guardado en negativo: se edita sin el signo y al guardar vuelve a restar.
     setAmount(Math.abs(t.amount).toString());
+    setCurrency('ARS'); // lo guardado siempre está en pesos
+    setUsdInput(usdOf(t) === null ? '' : Math.abs(usdOf(t)!).toString());
     setDescription(t.description);
     setDate(t.date);
     
@@ -960,7 +963,11 @@ export default function App() {
     if (!finalCategory) return;
 
     let finalAmount = Number(amount);
-    if (currency === 'USD' && exchangeRate > 0) {
+    if (currency === 'USD') {
+      if (!(exchangeRate > 0)) {
+        showToast('Falta la cotización del dólar. Elegí «Propio» y poné el tipo de cambio.', 'error');
+        return;
+      }
       finalAmount = finalAmount * exchangeRate;
     }
 
@@ -971,6 +978,9 @@ export default function App() {
 
     const original = editingId ? transactions.find((t) => t.id === editingId) : undefined;
     if (original && original.amount < 0 && original.type === finalType) finalAmount = -finalAmount;
+
+    // Un ahorro en dólares guarda además cuántos fueron.
+    const dollars = finalType === 'saving' ? signedUsd(Number(currency === 'USD' ? amount : editingId ? usdInput : ''), finalAmount) : null;
 
     // Al editar sin cambiar la categoría no hay nada nuevo para sumar a tus categorías.
     const sameCategory = !!original && original.type === finalType && original.category === finalCategory;
@@ -1001,7 +1011,8 @@ export default function App() {
           amount: finalAmount,
           category: finalCategory,
           description: description || 'Sin descripción',
-          date
+          date,
+          ...(dollars !== null || original?.usd != null ? { usd: dollars } : {})
         }, 'update');
         setEditingId(null);
         showToast('¡Transacción actualizada con éxito!', 'success');
@@ -1021,6 +1032,7 @@ export default function App() {
           category: finalCategory,
           description: totalInstallments ? `${baseDescription} · ${installmentTag(1, totalInstallments)}` : baseDescription,
           date,
+          ...(dollars !== null ? { usd: dollars } : {}),
           createdAt: serverTimestamp()
         });
 
@@ -1164,7 +1176,7 @@ export default function App() {
   const handleIncomeAdjustment = () => adjustTotal('income', incomeInput, totalIncome, 'ingresos', () => setIsEditingIncome(false));
   const handleExpenseAdjustment = () => adjustTotal('expense', expenseInput, totalExpense, 'gastos', () => setIsEditingExpense(false));
 
-  const withdrawSavings = async (movement: { amount: number; description: string; date: string }) => {
+  const withdrawSavings = async (movement: Withdrawal & { date: string }) => {
     if (!user) return;
     try {
       await persistSet(`users/${user.uid}/transactions/${crypto.randomUUID()}`, {
@@ -1245,7 +1257,7 @@ export default function App() {
   }, [timeFilteredTransactions, filteredTransactions, searchTerm]);
 
   // Todo lo ahorrado menos lo retirado, sin importar el período elegido.
-  const accumulatedSaving = useMemo(() => totalSaved(transactions), [transactions]);
+  const accumulatedSaving = useMemo(() => savedTotals(transactions), [transactions]);
 
   const boxBreakdown = useMemo(() => {
     if (!expandedBox || expandedBox === 'balance') return null;
@@ -1279,7 +1291,8 @@ export default function App() {
   };
 
   const formatDisplayValue = (value: number, categoryName?: string) => {
-    if ((categoryName === 'Dólares' || categoryName === 'Dolares') && exchangeRate > 0) {
+    // Sin los dólares anotados se estima con la cotización de hoy; si están anotados, se muestran los pesos guardados.
+    if ((categoryName === 'Dólares' || categoryName === 'Dolares') && exchangeRate > 0 && !accumulatedSaving.hasUsd) {
       return `USD ${(value / exchangeRate).toFixed(2)}`;
     }
     return formatCurrency(value);
@@ -1578,6 +1591,7 @@ export default function App() {
             balance={balance}
             totalSaving={totalSaving}
             accumulatedSaving={accumulatedSaving}
+            usdRate={rates.blue}
             showAccumulated={timeFilter !== 'all' || !!searchTerm}
             totalIncome={totalIncome}
             totalExpense={totalExpense}
@@ -1775,6 +1789,7 @@ export default function App() {
           rateType={rateType} setRateType={setRateType}
           customRate={customRate} setCustomRate={setCustomRate}
           exchangeRate={exchangeRate} isFetchingRate={isFetchingRate}
+          usdInput={usdInput} setUsdInput={setUsdInput}
           isRecurring={isRecurring} setIsRecurring={setIsRecurring}
           recurringMode={recurringMode} setRecurringMode={setRecurringMode}
           installmentCount={installmentCount} setInstallmentCount={setInstallmentCount}

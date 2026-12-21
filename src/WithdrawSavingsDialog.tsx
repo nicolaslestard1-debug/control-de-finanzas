@@ -1,15 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { localIsoDate } from './dates';
-import { buildWithdrawal, type WithdrawCurrency } from './savings';
+import { buildWithdrawal, formatUsd, type WithdrawCurrency, type Withdrawal } from './savings';
 
 type RateType = 'blue' | 'mep' | 'custom';
 
 type Props = {
-  accumulated: number;
+  accumulated: { pesos: number; usd: number };
   rates: { blue: number; mep: number };
   formatCurrency: (value: number) => string;
-  onConfirm: (movement: { amount: number; description: string; date: string }) => Promise<void>;
+  onConfirm: (movement: Withdrawal & { date: string }) => Promise<void>;
   onClose: () => void;
 };
 
@@ -34,8 +34,10 @@ export default function WithdrawSavingsDialog({ accumulated, rates, formatCurren
   }, [onClose]);
 
   const rate = rateType === 'custom' ? Number(customRate) : rates[rateType];
-  const movement = buildWithdrawal(Number(value), currency, rate);
-  const left = movement ? accumulated + movement.amount : null;
+  const movement = buildWithdrawal(Number(value), currency, rate, accumulated.usd);
+  const inUsd = movement?.usd !== undefined;
+  const left = movement ? (inUsd ? accumulated.usd + movement.usd! : accumulated.pesos + movement.amount) : null;
+  const show = inUsd ? formatUsd : formatCurrency;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -99,7 +101,10 @@ export default function WithdrawSavingsDialog({ accumulated, rates, formatCurren
         {movement && left !== null && (
           <div className="rounded-xl bg-zinc-50 dark:bg-zinc-800/50 p-3 text-sm text-zinc-600 dark:text-zinc-300 space-y-1" aria-live="polite">
             {currency === 'USD' && <p>Son {formatCurrency(-movement.amount)}.</p>}
-            <p>Ahorros acumulados: {formatCurrency(accumulated)} → <strong>{formatCurrency(left)}</strong></p>
+            {currency === 'USD' && !inUsd && (
+              <p>En la app {accumulated.usd > 0 ? `figuran ${formatUsd(accumulated.usd)}, no alcanza` : 'no figuran ahorros en dólares'}: se descuenta de tus ahorros en pesos. Si son ahorros viejos, editalos antes y poné cuántos dólares eran.</p>
+            )}
+            <p>{inUsd ? 'Tus dólares' : 'Ahorros en pesos'}: {show(inUsd ? accumulated.usd : accumulated.pesos)} → <strong>{show(left)}</strong></p>
             <p>El disponible sube {formatCurrency(-movement.amount)}.</p>
             {left < 0 && <p className="text-rose-600 dark:text-rose-400">Es más de lo que tenés ahorrado en la app: va a quedar en negativo.</p>}
           </div>

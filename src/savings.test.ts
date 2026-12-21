@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWithdrawal, totalSaved } from './savings';
+import { buildWithdrawal, savedTotals, signedUsd, usdOf } from './savings';
 
 describe('buildWithdrawal', () => {
   it('en pesos queda en negativo', () => {
@@ -16,9 +16,27 @@ describe('buildWithdrawal', () => {
   });
 });
 
-describe('totalSaved', () => {
-  it('suma ahorros, resta retiros e ignora el resto', () => {
-    expect(totalSaved([{ type: 'saving', amount: 500 }, { type: 'saving', amount: -120.5 }, { type: 'expense', amount: 999 }])).toBe(379.5);
-    expect(totalSaved([])).toBe(0);
+describe('dólares', () => {
+  it('un retiro descuenta dólares solo si los hay', () => {
+    expect(buildWithdrawal(100, 'USD', 1400, 100)?.usd).toBe(-100);
+    expect(buildWithdrawal(100, 'USD', 1400, 99)).not.toHaveProperty('usd');
+    expect(buildWithdrawal(100, 'ARS', 0, 500)).not.toHaveProperty('usd');
+  });
+  it('solo cuentan en ahorros y con un número válido', () => {
+    expect(usdOf({ type: 'saving', amount: 1, usd: 5 })).toBe(5);
+    expect(usdOf({ type: 'expense', amount: 1, usd: 5 })).toBeNull();
+    expect(usdOf({ type: 'saving', amount: 1, usd: null })).toBeNull();
+    expect(usdOf({ type: 'saving', amount: 1, usd: NaN })).toBeNull();
+    expect(signedUsd(10, -500)).toBe(-10);
+    expect(signedUsd(0, 500)).toBeNull();
+  });
+  it('comprar barato y vender caro no deja los ahorros en pesos en rojo', () => {
+    expect(savedTotals([
+      { type: 'saving', amount: 30000 },
+      { type: 'saving', amount: 500000, usd: 500 },
+      { type: 'saving', amount: -750000, usd: -500 },
+      { type: 'saving', amount: -10000 },
+      { type: 'expense', amount: 999 },
+    ])).toEqual({ pesos: 20000, usd: 0, hasUsd: true });
   });
 });
