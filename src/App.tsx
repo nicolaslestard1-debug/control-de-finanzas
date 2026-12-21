@@ -656,12 +656,15 @@ export default function App() {
     return () => unsubscribe();
   }, [user, isAuthReady, isOnline]);
 
-  // Update category when type changes
-  useEffect(() => {
+  // Al elegir otro tipo en el formulario se vuelve a la primera categoría de ese tipo.
+  // No va en un efecto: abrir un movimiento para editarlo también cambia el tipo y le pisaba la categoría.
+  const changeType = (next: TransactionType) => {
+    if (next === type) return;
+    setType(next);
     setIsCustomCategory(false);
     setCustomCategoryName('');
-    setCategory(DEFAULT_CATEGORIES[type][0]);
-  }, [type]);
+    setCategory(DEFAULT_CATEGORIES[next][0]);
+  };
 
   const handleLogin = async () => {
     setLoginError(null);
@@ -1800,7 +1803,7 @@ export default function App() {
 
       {isAddOpen && (
         <AddMovementSheet
-          type={type} setType={setType}
+          type={type} setType={changeType}
           amount={amount} setAmount={setAmount}
           category={category} setCategory={setCategory}
           isCustomCategory={isCustomCategory} setIsCustomCategory={setIsCustomCategory}
