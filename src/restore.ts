@@ -33,6 +33,8 @@ export type RestorePlan = {
   budgets: BudgetLimits | null;
   cutoff: Cutoff | null;
   dismissed: { next: string[]; added: number } | null;
+  /** Grupos compartidos que trae la copia: se informan, no se restauran. */
+  sharedGroups: number;
   /** Hay algo para agregar. */
   hasChanges: boolean;
 };
@@ -257,5 +259,5 @@ export function planRestore(data: Record<string, unknown>, current: RestoreCurre
   const dismissed = newDismissed.length > 0 ? { next: [...current.dismissed, ...newDismissed], added: newDismissed.length } : null;
 
   const hasChanges = writes.length > 0 || !!categories || !!budgets || !!cutoff || !!dismissed;
-  return { ok: true, plan: { counts, writes, categories, budgets, cutoff, dismissed, hasChanges } };
+  return { ok: true, plan: { counts, writes, categories, budgets, cutoff, dismissed, sharedGroups: arrayOf(data.sharedGroups).length, hasChanges } };
 }

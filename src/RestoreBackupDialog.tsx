@@ -150,6 +150,11 @@ export function RestoreBackupDialog({
             {plan.counts.recurring.toAdd > 0 && (
               <p className="text-xs text-zinc-500 dark:text-zinc-400">Los fijos restaurados siguen desde este mes: no se cargan meses atrasados.</p>
             )}
+            {plan.sharedGroups > 0 && (
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                La copia también guarda {plan.sharedGroups} {plan.sharedGroups === 1 ? 'grupo compartido' : 'grupos compartidos'}. No se restauran desde acá porque dependen de las cuentas de los demás; siguen en la app mientras el grupo exista.
+              </p>
+            )}
             {plan.hasChanges ? (
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Si cargaste a mano un movimiento que también está en la copia, puede quedar repetido. Y si borraste a propósito alguno que sigue en la copia, vuelve. Después de agregar podés tocar «Deshacer».

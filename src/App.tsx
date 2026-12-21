@@ -17,7 +17,7 @@ import { AnalysisTab, loadFinancialAnalysis } from './AnalysisTab';
 import { ConfirmDialog, DeleteSelectedModal, ToastStack, useNotices } from './notices';
 import { waitForWrite } from './offline';
 import { backupFileName, buildBackup, downloadBackup } from './backup';
-import { loadGroupsForBackup } from './backupLoad';
+import { loadGroupsForBackup, loadSharedForBackup } from './backupLoad';
 import { BackupReminder } from './BackupReminder';
 import { backupReminder, readBackupState, writeBackupState, type BackupState } from './backupReminder';
 import type { QuickItem, QuickType } from './quickEntry';
@@ -1418,15 +1418,23 @@ export default function App() {
   const exportBackup = async () => {
     if (!user) return;
     try {
-      const { groups, groupExpenses } = await loadGroupsForBackup(user);
+      // Si no se pueden leer los compartidos, la copia de tus datos se hace igual y se avisa.
+      const [{ groups, groupExpenses }, sharedGroups] = await Promise.all([
+        loadGroupsForBackup(user),
+        loadSharedForBackup(user).catch((error) => {
+          console.error('Backup: could not read shared groups', error);
+          return null;
+        }),
+      ]);
       const now = new Date();
       const backup = buildBackup(
-        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, periodCutoff: cutoff, dismissedSuggestions, groups, groupExpenses },
+        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, periodCutoff: cutoff, dismissedSuggestions, groups, groupExpenses, ...(sharedGroups ? { sharedGroups } : {}) },
         now
       );
       downloadBackup(backup, backupFileName(now));
       saveBackupState({ lastAt: now.getTime() });
-      showToast(`Copia descargada: ${backup.counts.transactions} movimientos, ${backup.counts.recurring} fijos y ${backup.counts.groups} grupos.`, 'success');
+      showToast(`Copia descargada: ${backup.counts.transactions} movimientos, ${backup.counts.recurring} fijos y ${backup.counts.groups + (sharedGroups?.length ?? 0)} grupos.`, 'success');
+      if (!sharedGroups) showToast('Los grupos compartidos no se pudieron leer y no están en esta copia.', 'info');
     } catch (error) {
       console.error('Backup error', error);
       showToast('No se pudo armar la copia de seguridad. Revisá tu conexión e intentá de nuevo.', 'error');

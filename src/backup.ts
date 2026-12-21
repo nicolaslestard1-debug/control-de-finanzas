@@ -11,6 +11,7 @@ export type BackupInput = {
   dismissedSuggestions: unknown;
   groups: unknown[];
   groupExpenses: unknown[];
+  sharedGroups?: unknown[]; // cada uno con sus gastos adentro; quedan guardados, no se restauran solos
 };
 
 export type Backup = BackupInput & {

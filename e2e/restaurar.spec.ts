@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openApp, saved, seed } from './helpers';
@@ -119,4 +119,30 @@ test('Restaurar: lo dañado dentro de la copia se descarta y se avisa', async ({
   await expect(dialog.getByText('2 no se pudieron leer y se descartan')).toBeVisible();
   await dialog.getByRole('button', { name: 'Agregar 1' }).click();
   await expect.poll(async () => (await saved(request)).map((t) => t.id)).toEqual(['t8']);
+});
+
+test('La copia incluye los grupos compartidos y al restaurar avisa que no se tocan', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    localStorage.setItem('finanzas_local_shared', JSON.stringify({
+      groups: {
+        g: { id: 'g', name: 'Casa', ownerUid: 'local-guest', memberUids: ['local-guest', 'u-beto'], members: { 'local-guest': { name: 'Yo' }, 'u-beto': { name: 'Beto' } }, inviteOpen: true },
+        ajeno: { id: 'ajeno', name: 'Ajeno', ownerUid: 'otro', memberUids: ['otro'], members: { otro: { name: 'Otro' } }, inviteOpen: true },
+      },
+      expenses: { g: { e: { id: 'e', groupId: 'g', kind: 'expense', description: 'Super', amount: 1000, paidBy: 'local-guest', splitAmong: ['local-guest', 'u-beto'], date: '2026-12-21', createdBy: 'local-guest' } } },
+    }));
+  });
+  await page.getByRole('button', { name: 'Exportar datos' }).filter({ visible: true }).first().click();
+  const [descarga] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Copia de seguridad (todo)' }).click(),
+  ]);
+  const ruta = await descarga.path();
+  const copiaGuardada = JSON.parse(await readFile(ruta, 'utf8'));
+  expect(copiaGuardada.sharedGroups).toHaveLength(1);
+  expect(copiaGuardada.sharedGroups[0]).toMatchObject({ name: 'Casa', expenses: [{ description: 'Super', amount: 1000 }] });
+
+  const dialog = await abrirRestaurar(page);
+  await dialog.getByLabel('Archivo de la copia').setInputFiles({ name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(copiaGuardada)) });
+  await expect(dialog.getByText('1 grupo compartido')).toBeVisible();
 });
