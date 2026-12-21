@@ -17,12 +17,13 @@ export interface StatCardProps {
   value: number;
   hint: string;
   adjust?: { editing: boolean; title: string; start: () => void; input: React.ReactNode };
+  action?: { label: string; title: string; run: () => void };
   expandedBox: TransactionType | 'balance' | null;
   setExpandedBox: (k: TransactionType | 'balance' | null) => void;
   formatCurrency: (value: number) => string;
 }
 
-export function StatCard({ kind, label, icon: Icon, value, hint, adjust, expandedBox, setExpandedBox, formatCurrency }: StatCardProps) {
+export function StatCard({ kind, label, icon: Icon, value, hint, adjust, action, expandedBox, setExpandedBox, formatCurrency }: StatCardProps) {
     const selected = expandedBox === kind;
     const accent = STAT_ACCENTS[kind];
     const toggle = () => {
@@ -79,7 +80,22 @@ export function StatCard({ kind, label, icon: Icon, value, hint, adjust, expande
             {formatCurrency(value)}
           </p>
         )}
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 truncate">{hint}</p>
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">{hint}</p>
+          {action && !adjust?.editing && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                action.run();
+              }}
+              aria-label={action.title}
+              className="shrink-0 -my-1 rounded-lg px-2 py-1 text-xs font-medium text-violet-700 bg-violet-50 hover:bg-violet-100 dark:text-violet-300 dark:bg-violet-500/15 dark:hover:bg-violet-500/25"
+            >
+              {action.label}
+            </button>
+          )}
+        </div>
       </div>
     );
 }
