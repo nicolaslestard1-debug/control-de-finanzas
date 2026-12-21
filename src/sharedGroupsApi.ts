@@ -129,6 +129,20 @@ export async function leaveSharedGroup(user: ApiUser, groupId: string): Promise<
   await waitForWrite(updateDoc(doc(db, 'sharedGroups', groupId), { memberUids: arrayRemove(user.uid) }), late('leave'));
 }
 
+// Solo el dueño. Saca a otra persona; su nombre y sus gastos quedan para que las cuentas sigan cerrando.
+export async function removeSharedMember(user: ApiUser, groupId: string, memberUid: string): Promise<void> {
+  if (isLocalUser(user)) {
+    const all = readLocalShared();
+    const group = all.groups[groupId];
+    if (group && group.ownerUid === user.uid && memberUid !== user.uid) {
+      group.memberUids = group.memberUids.filter((uid) => uid !== memberUid);
+    }
+    writeLocalShared(all);
+    return;
+  }
+  await waitForWrite(updateDoc(doc(db, 'sharedGroups', groupId), { memberUids: arrayRemove(memberUid) }), late('remove member'));
+}
+
 // Solo el dueño. Borra primero los gastos y después el grupo.
 export async function deleteSharedGroup(user: ApiUser, groupId: string, expenseIds: string[]): Promise<void> {
   if (isLocalUser(user)) {

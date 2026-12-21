@@ -167,3 +167,31 @@ test('Pasar un grupo personal a compartido: se traen los gastos sin duplicar y e
   await page.getByRole('button', { name: /Asado/ }).filter({ hasNotText: 'Compartido' }).click();
   await expect(detalle(page, 'Asado').getByText('Carne').first()).toBeVisible();
 });
+
+test('Grupo compartido: el dueño saca a una persona (con confirmación)', async ({ page }) => {
+  await openApp(page);
+  await goTo(page, 'Grupos');
+  await nuevoGrupo(page, 'Casa', 'Compartido');
+  await detalle(page, 'Casa').getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('finanzas_local_shared') || '{}');
+    const group = Object.values(data.groups)[0] as { memberUids: string[]; members: Record<string, { name: string }> };
+    group.memberUids.push('u-beto');
+    group.members['u-beto'] = { name: 'Beto' };
+    localStorage.setItem('finanzas_local_shared', JSON.stringify(data));
+  });
+  await page.reload();
+  await goTo(page, 'Grupos');
+  await page.getByRole('button', { name: /Casa/ }).click();
+  const d = detalle(page, 'Casa');
+
+  await d.getByRole('button', { name: 'Sacar a Beto' }).click();
+  await expect(d.getByText('El link está abierto')).toBeVisible();
+  await d.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(d.getByText('¿Sacar a Beto')).toHaveCount(0);
+
+  await d.getByRole('button', { name: 'Sacar a Beto' }).click();
+  await d.getByRole('button', { name: 'Sí, sacar' }).click();
+  await expect(d.getByRole('region', { name: 'Personas' }).getByText('Beto (ya no está)')).toBeVisible();
+  await expect(d.getByRole('button', { name: /Sacar a/ })).toHaveCount(0);
+});

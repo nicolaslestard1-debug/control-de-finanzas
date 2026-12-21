@@ -63,7 +63,7 @@ export function cleanSharedExpense(id: string, groupId: string, data: Record<str
 const toViewId = (uid: string, myUid: string) => (uid === myUid ? ME : uid);
 export const fromViewId = (id: string, myUid: string) => (id === ME ? myUid : id);
 
-// Tu persona aparece primero como "Yo"; quienes ya se fueron quedan al final con "(se fue)".
+// Tu persona aparece primero como "Yo"; quienes ya no están quedan al final con "(ya no está)".
 export function toViewGroup(doc: SharedGroupDoc, myUid: string): Group {
   const present = doc.memberUids.filter((uid) => uid in doc.members || uid === myUid);
   const ordered = [
@@ -77,7 +77,7 @@ export function toViewGroup(doc: SharedGroupDoc, myUid: string): Group {
     createdAt: doc.createdAt,
     members: [
       ...ordered.map((uid) => ({ id: toViewId(uid, myUid), name: uid === myUid ? 'Yo' : doc.members[uid]?.name ?? 'Alguien' })),
-      ...left.map((uid) => ({ id: uid, name: `${doc.members[uid]?.name ?? 'Alguien'} (se fue)`, left: true })),
+      ...left.map((uid) => ({ id: uid, name: `${doc.members[uid]?.name ?? 'Alguien'} (ya no está)`, left: true })),
     ],
   };
 }

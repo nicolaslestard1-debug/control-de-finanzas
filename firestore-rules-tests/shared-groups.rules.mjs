@@ -98,6 +98,22 @@ await check('un miembro no saca a otro', () => assertFails(updateDoc(doc(dbOf('b
 await check('al irse no puede borrar su nombre del grupo', () => assertFails(updateDoc(doc(dbOf('beto'), 'sharedGroups/g1'), { memberUids: arrayRemove('beto'), 'members.beto': deleteField() })));
 await check('quien no es miembro no puede "irse"', () => assertFails(updateDoc(doc(dbOf('carla'), 'sharedGroups/g1'), { memberUids: arrayRemove('ana') })));
 
+console.log('El dueño saca a alguien');
+const tres = () => reset(baseGroup({ memberUids: ['ana', 'beto', 'carla'], members: { ana: { name: 'Ana' }, beto: { name: 'Beto' }, carla: { name: 'Carla' } } }));
+const g1 = (uid) => doc(dbOf(uid), 'sharedGroups/g1');
+await tres();
+await check('el dueño saca a un miembro', () => assertSucceeds(updateDoc(g1('ana'), { memberUids: arrayRemove('beto') })));
+await check('quien fue sacado ya no lee el grupo', () => assertFails(getDoc(g1('beto'))));
+await check('quien fue sacado ya no lee los gastos', () => assertFails(getDoc(doc(dbOf('beto'), 'sharedGroups/g1/expenses/e1'))));
+await tres();
+await check('el dueño no saca a dos a la vez', () => assertFails(updateDoc(g1('ana'), { memberUids: ['ana'] })));
+await check('el dueño no saca a dos repitiendo su id', () => assertFails(updateDoc(g1('ana'), { memberUids: ['ana', 'ana'] })));
+await check('el dueño no se saca a sí mismo', () => assertFails(updateDoc(g1('ana'), { memberUids: arrayRemove('ana') })));
+await check('el dueño no cambia una persona por otra', () => assertFails(updateDoc(g1('ana'), { memberUids: ['ana', 'dani'] })));
+await check('al sacar no puede borrar el nombre', () => assertFails(updateDoc(g1('ana'), { memberUids: arrayRemove('beto'), 'members.beto': deleteField() })));
+await check('al sacar no puede cambiar otra cosa', () => assertFails(updateDoc(g1('ana'), { memberUids: arrayRemove('beto'), inviteOpen: false })));
+await check('un miembro no saca a un tercero', () => assertFails(updateDoc(g1('beto'), { memberUids: arrayRemove('carla') })));
+
 console.log('Dueño y cambios del grupo');
 await reset();
 await check('el dueño renombra', () => assertSucceeds(updateDoc(doc(dbOf('ana'), 'sharedGroups/g1'), { name: 'Casa nueva' })));

@@ -22,7 +22,7 @@ describe('vista de un grupo compartido', () => {
   });
   it('quien se fue sigue en la lista, marcado, para no perder sus gastos', () => {
     const view = toViewGroup(group, 'ana');
-    expect(view.members.at(-1)).toEqual({ id: 'carla', name: 'Carla (se fue)', left: true });
+    expect(view.members.at(-1)).toEqual({ id: 'carla', name: 'Carla (ya no está)', left: true });
   });
   it('cada uno ve su saldo desde su propia cuenta', () => {
     const e = exp({ amount: 100, paidBy: 'ana', splitAmong: ['ana', 'beto'] });
