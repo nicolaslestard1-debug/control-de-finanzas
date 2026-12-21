@@ -16,7 +16,7 @@ import { useGroups } from './useGroups';
 import { cleanMapping, planImport, suggestMapping, type Mapping } from './groupMigration';
 import { useSharedGroups } from './useSharedGroups';
 import {
-  addSharedExpense, createSharedGroup, deleteSharedExpense, deleteSharedGroup, importSharedExpenses, leaveSharedGroup, setInviteOpen,
+  addSharedExpense, createSharedGroup, deleteSharedExpense, deleteSharedGroup, importSharedExpenses, leaveSharedGroup, removeSharedMember, setInviteOpen,
   type ApiUser,
 } from './sharedGroupsApi';
 import {
@@ -327,6 +327,14 @@ function GroupDetail({
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+
+  // Si alguien deja de estar mientras el grupo está abierto, no queda elegido en el formulario.
+  useEffect(() => {
+    setSplitAmong((current) => current.filter((id) => memberIds.includes(id)));
+    setPaidBy((current) => (memberIds.includes(current) ? current : ME));
+  }, [memberIds.join(',')]);
   const [confirmMigrate, setConfirmMigrate] = useState(false);
 
   const myUid = shared?.myUid ?? user?.uid ?? '';
@@ -473,6 +481,22 @@ function GroupDetail({
     } catch (error) {
       console.error('Error leaving shared group', error);
       showToast('No se pudo salir del grupo. Probá de nuevo.', 'error');
+    }
+  };
+
+  const removeMember = async (memberId: string) => {
+    if (!user || !shared || removing) return;
+    const name = memberName(group, memberId);
+    setRemoving(true);
+    try {
+      await removeSharedMember(user as ApiUser, group.id, fromViewId(memberId, myUid));
+      setConfirmRemove(null);
+      showToast(`Sacaste a ${name} del grupo.`, 'info');
+    } catch (error) {
+      console.error('Error removing member', error);
+      showToast('No se pudo sacar a la persona. Revisá que tengas conexión y probá de nuevo.', 'error');
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -683,12 +707,40 @@ function GroupDetail({
             <ul className="space-y-1">
               {group.members.map((member) => {
                 const value = balance[member.id] ?? 0;
+                const name = memberName(group, member.id);
+                const removable = isOwner && member.id !== ME && !member.left;
                 return (
-                  <li key={member.id} className="flex items-center justify-between text-sm">
-                    <span className="text-zinc-800 dark:text-zinc-200">{memberName(group, member.id)}</span>
-                    <span className={value > 0.009 ? 'text-emerald-600 dark:text-emerald-400' : value < -0.009 ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-500'}>
-                      {value > 0.009 ? `+${formatCurrency(value)}` : value < -0.009 ? `-${formatCurrency(-value)}` : 'a mano'}
-                    </span>
+                  <li key={member.id} className="text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-800 dark:text-zinc-200 mr-auto">{name}</span>
+                      <span className={value > 0.009 ? 'text-emerald-600 dark:text-emerald-400' : value < -0.009 ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-500'}>
+                        {value > 0.009 ? `+${formatCurrency(value)}` : value < -0.009 ? `-${formatCurrency(-value)}` : 'a mano'}
+                      </span>
+                      {removable && (
+                        <button type="button" onClick={() => setConfirmRemove(member.id)} aria-label={`Sacar a ${name}`} className="text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400">
+                          Sacar
+                        </button>
+                      )}
+                    </div>
+                    {removable && confirmRemove === member.id && (
+                      <div className="mt-2 rounded-xl bg-rose-50 dark:bg-rose-950/30 p-3 space-y-2">
+                        <p className="text-zinc-700 dark:text-zinc-200">
+                          ¿Sacar a {name} del grupo? Deja de verlo, y sus gastos quedan para que las cuentas sigan cerrando.
+                        </p>
+                        {Math.abs(value) > 0.009 && (
+                          <p className="text-rose-700 dark:text-rose-300">
+                            Todavía tiene cuentas pendientes y después no vas a poder anotar ese pago. Conviene saldarlas antes.
+                          </p>
+                        )}
+                        {shared?.doc.inviteOpen && (
+                          <p className="text-zinc-600 dark:text-zinc-300">El link está abierto: podría volver a sumarse. Si no querés, cerralo más abajo.</p>
+                        )}
+                        <div className="flex gap-2 justify-end">
+                          <button type="button" onClick={() => setConfirmRemove(null)} className={secondary}>No</button>
+                          <button type="button" disabled={removing} onClick={() => removeMember(member.id)} className="text-sm font-medium px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-40">Sí, sacar</button>
+                        </div>
+                      </div>
+                    )}
                   </li>
                 );
               })}
