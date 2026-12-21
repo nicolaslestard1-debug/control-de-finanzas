@@ -6,7 +6,7 @@ import { buildWithdrawal, type WithdrawCurrency } from './savings';
 type RateType = 'blue' | 'mep' | 'custom';
 
 type Props = {
-  totalSaving: number;
+  accumulated: number;
   rates: { blue: number; mep: number };
   formatCurrency: (value: number) => string;
   onConfirm: (movement: { amount: number; description: string; date: string }) => Promise<void>;
@@ -19,7 +19,7 @@ const label = 'block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1';
 const toggle = (selected: boolean) =>
   `flex-1 py-2 text-sm font-medium rounded-lg ${selected ? 'bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'}`;
 
-export default function WithdrawSavingsDialog({ totalSaving, rates, formatCurrency, onConfirm, onClose }: Props) {
+export default function WithdrawSavingsDialog({ accumulated, rates, formatCurrency, onConfirm, onClose }: Props) {
   const [value, setValue] = useState('');
   const [currency, setCurrency] = useState<WithdrawCurrency>('ARS');
   const [rateType, setRateType] = useState<RateType>('blue');
@@ -35,7 +35,7 @@ export default function WithdrawSavingsDialog({ totalSaving, rates, formatCurren
 
   const rate = rateType === 'custom' ? Number(customRate) : rates[rateType];
   const movement = buildWithdrawal(Number(value), currency, rate);
-  const left = movement ? totalSaving + movement.amount : null;
+  const left = movement ? accumulated + movement.amount : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -99,9 +99,9 @@ export default function WithdrawSavingsDialog({ totalSaving, rates, formatCurren
         {movement && left !== null && (
           <div className="rounded-xl bg-zinc-50 dark:bg-zinc-800/50 p-3 text-sm text-zinc-600 dark:text-zinc-300 space-y-1" aria-live="polite">
             {currency === 'USD' && <p>Son {formatCurrency(-movement.amount)}.</p>}
-            <p>Ahorros del período: {formatCurrency(totalSaving)} → <strong>{formatCurrency(left)}</strong></p>
+            <p>Ahorros acumulados: {formatCurrency(accumulated)} → <strong>{formatCurrency(left)}</strong></p>
             <p>El disponible sube {formatCurrency(-movement.amount)}.</p>
-            {left < 0 && <p className="text-rose-600 dark:text-rose-400">Es más de lo ahorrado en el período que estás viendo: va a quedar en negativo.</p>}
+            {left < 0 && <p className="text-rose-600 dark:text-rose-400">Es más de lo que tenés ahorrado en la app: va a quedar en negativo.</p>}
           </div>
         )}
 

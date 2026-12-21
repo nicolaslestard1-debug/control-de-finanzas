@@ -20,6 +20,7 @@ type Props = {
   searchTerm: string;
   balance: number;
   totalSaving: number;
+  accumulatedSaving: number;
   totalIncome: number;
   totalExpense: number;
   totalRefund: number;
@@ -50,6 +51,7 @@ type Props = {
   quickCategoriesFor: React.ComponentProps<typeof QuickAddCard>['categoriesFor'];
   saveQuickItems: React.ComponentProps<typeof QuickAddCard>['onSave'];
   isDesktop: boolean;
+  showAccumulated: boolean;
   budgetLimits: BudgetLimits;
   expenseCategories: string[];
   cutoff: Cutoff;
@@ -67,6 +69,7 @@ export function HomeTab({
   searchTerm,
   balance,
   totalSaving,
+  accumulatedSaving,
   totalIncome,
   totalExpense,
   totalRefund,
@@ -97,6 +100,7 @@ export function HomeTab({
   quickCategoriesFor,
   saveQuickItems,
   isDesktop,
+  showAccumulated,
   budgetLimits,
   expenseCategories,
   cutoff,
@@ -150,6 +154,8 @@ export function HomeTab({
             icon: PiggyBank,
             value: totalSaving,
             hint: shareOfIncome('saving', totalSaving),
+            // Con todo el historial a la vista, el total de arriba ya es el acumulado.
+            extra: showAccumulated ? `Acumulado ${formatCurrency(accumulatedSaving)}` : undefined,
             action: { label: 'Retirar', title: 'Retirar de ahorros', run: onWithdraw },
             adjust: {
               editing: isEditingSavings,

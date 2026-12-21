@@ -16,6 +16,7 @@ export interface StatCardProps {
   icon: LucideIcon;
   value: number;
   hint: string;
+  extra?: string; // segunda línea, por ejemplo el total acumulado
   adjust?: { editing: boolean; title: string; start: () => void; input: React.ReactNode };
   action?: { label: string; title: string; run: () => void };
   expandedBox: TransactionType | 'balance' | null;
@@ -23,7 +24,7 @@ export interface StatCardProps {
   formatCurrency: (value: number) => string;
 }
 
-export function StatCard({ kind, label, icon: Icon, value, hint, adjust, action, expandedBox, setExpandedBox, formatCurrency }: StatCardProps) {
+export function StatCard({ kind, label, icon: Icon, value, hint, extra, adjust, action, expandedBox, setExpandedBox, formatCurrency }: StatCardProps) {
     const selected = expandedBox === kind;
     const accent = STAT_ACCENTS[kind];
     const toggle = () => {
@@ -96,6 +97,7 @@ export function StatCard({ kind, label, icon: Icon, value, hint, adjust, action,
             </button>
           )}
         </div>
+        {extra && <p className="mt-1 text-xs font-medium text-violet-700 dark:text-violet-300 tabular-nums">{extra}</p>}
       </div>
     );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWithdrawal } from './savings';
+import { buildWithdrawal, totalSaved } from './savings';
 
 describe('buildWithdrawal', () => {
   it('en pesos queda en negativo', () => {
@@ -13,5 +13,12 @@ describe('buildWithdrawal', () => {
     expect(buildWithdrawal(-5, 'ARS', 0)).toBeNull();
     expect(buildWithdrawal(NaN, 'ARS', 0)).toBeNull();
     expect(buildWithdrawal(10, 'USD', 0)).toBeNull();
+  });
+});
+
+describe('totalSaved', () => {
+  it('suma ahorros, resta retiros e ignora el resto', () => {
+    expect(totalSaved([{ type: 'saving', amount: 500 }, { type: 'saving', amount: -120.5 }, { type: 'expense', amount: 999 }])).toBe(379.5);
+    expect(totalSaved([])).toBe(0);
   });
 });
