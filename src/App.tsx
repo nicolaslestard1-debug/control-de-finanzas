@@ -1,10 +1,10 @@
 import React, { Suspense, lazy, useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Plus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { auth, db, googleProvider } from './firebase';
 import { signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, User, GoogleAuthProvider, browserPopupRedirectResolver } from 'firebase/auth';
-import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, serverTimestamp, getDocFromServer, runTransaction } from 'firebase/firestore';
+import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, serverTimestamp, getDocFromServer } from 'firebase/firestore';
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
-import { formatPeriodLabel, isRangeInvalid, parsePinnedPeriod, PINNED_PERIOD_KEY, transactionInPeriod, type PinnedPeriod, type TimeFilter } from './periodFilter';
+import { formatPeriodLabel, transactionInPeriod } from './periodFilter';
 import { localIsoDate } from './dates';
 import { LazySection, lazyRetry } from './LazySection';
 import { useGoogleSheets } from './useGoogleSheets';
@@ -22,31 +22,31 @@ import UpcomingPaymentsCard from './UpcomingPaymentsCard';
 import { AnalysisTab, loadFinancialAnalysis } from './AnalysisTab';
 import { ConfirmDialog, DeleteSelectedModal, ToastStack, useNotices } from './notices';
 import { waitForWrite } from './offline';
-import { backupFileName, buildBackup, downloadBackup } from './backup';
-import { loadGroupsForBackup, loadSharedForBackup } from './backupLoad';
 import { BackupReminder } from './BackupReminder';
-import { backupReminder, readBackupState, writeBackupState, type BackupState } from './backupReminder';
 import type { QuickItem, QuickType } from './quickEntry';
 import { cleanLimits, type BudgetLimits } from './budgets';
-import { cleanDismissed, recurringSuggestions, type RecurringSuggestion } from './recurringSuggestions';
+import { cleanDismissed } from './recurringSuggestions';
 import { CutoffDialog } from './CutoffDialog';
 import { WelcomeDialog, WELCOME_SEEN_KEY } from './WelcomeDialog';
 import { JoinGroupDialog } from './JoinGroupDialog';
 import { RestoreBackupDialog } from './RestoreBackupDialog';
-import { applyRestore } from './restoreWrite';
-import type { RestoreCurrent, RestorePlan } from './restore';
 import { parseJoinParam } from './sharedGroups';
-import { NATURAL_CUTOFF, SPANS, cleanCutoff, cleanSpan, currentCycleKey, describeCutoff, previousSelection, rangeCaption, selectionLabel, selectionRange, shiftKey, type Cutoff, type Span } from './cycles';
-import { AppHeader, APP_TABS, type AppTab } from './AppHeader';
+import { NATURAL_CUTOFF, cleanCutoff, previousSelection, type Cutoff } from './cycles';
+import { AppHeader, type AppTab } from './AppHeader';
 import { TransactionRow } from './TransactionRow';
 import WithdrawSavingsDialog from './WithdrawSavingsDialog';
 import { categoryOptions, matchesCategory, type CategoryFilter } from './historyFilter';
 import { LoginScreen } from './LoginScreen';
+import { MobileNav } from './MobileNav';
+import { boxCategories, filterMovements, periodTotals, spendingCategories } from './moneySummary';
+import { useBackup } from './useBackup';
+import { usePeriod } from './usePeriod';
+import { useRecurringRules } from './useRecurringRules';
 import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
-import { automaticDescription, automaticDuplicateIds, calendarMonth, chargeDate, dayFromIsoDate, dueMonths, hasInstallments, installmentTag, monthFromIsoDate, recurringChargeId, ruleEditUpdate, type RecurringRule, type RuleEdit } from './recurring';
+import { automaticDuplicateIds, dayFromIsoDate, installmentTag, monthFromIsoDate } from './recurring';
 
 import { PeriodFilter } from './PeriodFilter';
-import { DEFAULT_CATEGORIES, getGroupedCategory, sortCategories, topCategories, type Transaction, type TransactionType } from './categories';
+import { DEFAULT_CATEGORIES, sortCategories, topCategories, type Transaction, type TransactionType } from './categories';
 
 const ShareSummaryDialog = lazy(() => import('./ShareSummaryDialog'));
 // Parts of the app that are only needed in one tab: downloaded when first used (and ahead of time when idle).
@@ -59,11 +59,6 @@ const SuggestedFixedCard = lazyRetry(loadSuggestedFixed);
 
 // Mercado Pago linking was removed: delete the access token older versions kept on this device.
 try { localStorage.removeItem('mp_access_token'); } catch { /* storage unavailable */ }
-
-const recurringInFlight = new Set<string>();
-
-// Phone bottom bar: two sections on each side of the "+"; Grupos moves to the header there.
-const MOBILE_TABS = APP_TABS.filter(({ id }) => id !== 'groups');
 
 const TABS_WITH_PERIOD: AppTab[] = ['home', 'history', 'analysis'];
 
@@ -78,7 +73,6 @@ enum OperationType {
   GET = 'get',
   WRITE = 'write',
 }
-
 
 
 const GOOGLE_LOGIN_FLAG = 'finanzas.googleLogin';
@@ -160,8 +154,6 @@ export default function App() {
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurringMode, setRecurringMode] = useState<'forever' | 'installments'>('forever');
   const [installmentCount, setInstallmentCount] = useState('6');
-  const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
-  const [confirmEndRuleId, setConfirmEndRuleId] = useState<string | null>(null);
   const [showEndedRules, setShowEndedRules] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
@@ -185,8 +177,6 @@ export default function App() {
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [budgetLimits, setBudgetLimits] = useState<BudgetLimits>({});
   const [cutoff, setCutoff] = useState<Cutoff>(NATURAL_CUTOFF);
-  const [cycleEnd, setCycleEnd] = useState(() => currentCycleKey(NATURAL_CUTOFF));
-  const [cycleSpan, setCycleSpan] = useState<Span>(1);
   const [showCutoffDialog, setShowCutoffDialog] = useState(false);
   const [txReady, setTxReady] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
@@ -237,13 +227,6 @@ export default function App() {
   const [isEditingSavings, setIsEditingSavings] = useState(false);
   const [savingsInput, setSavingsInput] = useState('');
   const [showWithdraw, setShowWithdraw] = useState(false);
-  const [backupState, setBackupState] = useState<BackupState>({});
-  useEffect(() => setBackupState(user ? readBackupState(user.uid) : {}), [user?.uid]);
-  const saveBackupState = (next: BackupState) => {
-    if (!user) return;
-    writeBackupState(user.uid, next);
-    setBackupState(next);
-  };
 
   // Income Adjustment State
   const [isEditingIncome, setIsEditingIncome] = useState(false);
@@ -272,22 +255,11 @@ export default function App() {
     if (idle) idle(warmUp); else setTimeout(warmUp, 3000);
   }, []);
 
-  const [pinnedPeriod, setPinnedPeriod] = useState<PinnedPeriod | null>(() => {
-    if (typeof window === 'undefined') return null;
-    return parsePinnedPeriod(localStorage.getItem(PINNED_PERIOD_KEY));
-  });
-  const [timeFilter, setTimeFilter] = useState<TimeFilter>(() => {
-    if (typeof window === 'undefined') return 'all';
-    return parsePinnedPeriod(localStorage.getItem(PINNED_PERIOD_KEY)) ? 'custom' : 'all';
-  });
-  const [startDate, setStartDate] = useState(() => {
-    if (typeof window === 'undefined') return '';
-    return parsePinnedPeriod(localStorage.getItem(PINNED_PERIOD_KEY))?.start ?? '';
-  });
-  const [endDate, setEndDate] = useState(() => {
-    if (typeof window === 'undefined') return '';
-    return parsePinnedPeriod(localStorage.getItem(PINNED_PERIOD_KEY))?.end ?? '';
-  });
+  const {
+    timeFilter, handleTimeFilter, startDate, setStartDate, endDate, setEndDate,
+    pinnedPeriod, isPinned, pinPeriod, unpinPeriod, restorePinnedPeriod,
+    rangeInvalid, activePeriodLabel, cycleEnd, cycleSpan, cycleControls,
+  } = usePeriod(cutoff, () => setShowCutoffDialog(true));
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(null);
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -391,8 +363,8 @@ export default function App() {
     setShowWelcome(false);
   };
 
-  // Corte de mes guardado en la cuenta. Solo actualiza si cambió, para no mover el período elegido.
   const goals = useGoals(user, isAuthReady);
+  // Corte de mes guardado en la cuenta. Solo actualiza si cambió, para no mover el período elegido.
   const applyLoadedCutoff = (next: Cutoff) => {
     setCutoff((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   };
@@ -547,115 +519,6 @@ export default function App() {
     };
   }, []);
 
-  // Recurring Transactions Processor
-  useEffect(() => {
-    if (!isAuthReady || !user) {
-      setRecurringRules([]);
-      return;
-    }
-
-    const recurringPath = `users/${user.uid}/recurringTransactions`;
-
-    const chargesFor = (rule: RecurringRule, months: string[]) => {
-      const startNumber = (rule.generatedCount ?? 1) + 1;
-      return months.map((month, index) => ({
-        id: recurringChargeId(rule.id, month),
-        data: {
-          userId: user.uid,
-          type: rule.type,
-          amount: rule.amount,
-          category: rule.category,
-          description: automaticDescription(
-            rule.description,
-            hasInstallments(rule) ? { number: startNumber + index, total: rule.totalCount as number } : undefined
-          ),
-          date: chargeDate(month, Number(rule.dayOfMonth)),
-          recurringId: rule.id,
-          createdAt: serverTimestamp()
-        }
-      }));
-    };
-
-    const ruleUpdate = (rule: RecurringRule, months: string[]): Record<string, unknown> => {
-      const update: Record<string, unknown> = { lastProcessedMonth: months[months.length - 1] };
-      if (hasInstallments(rule)) {
-        const generated = (rule.generatedCount ?? 1) + months.length;
-        update.generatedCount = generated;
-        if (generated >= (rule.totalCount as number)) {
-          update.active = false;
-          update.endedAt = new Date().toISOString();
-        }
-      }
-      return update;
-    };
-
-    if (isLocalUser(user)) {
-      const readRules = () =>
-        Object.values(readLocal().recurring).map((row) => ({ ...row, id: String(row.id) })) as RecurringRule[];
-      // writeLocal notifies subscribers synchronously, so guard against re-entering.
-      let processing = false;
-      const runLocal = () => {
-        if (processing) return;
-        processing = true;
-        try {
-          const now = new Date();
-          for (const rule of readRules()) {
-            const months = dueMonths(rule, now);
-            if (months.length === 0) continue;
-            writeLocal(`${recurringPath}/${rule.id}`, ruleUpdate(rule, months), 'update');
-            for (const charge of chargesFor(rule, months)) {
-              writeLocal(`users/${user.uid}/transactions/${charge.id}`, charge.data);
-            }
-          }
-        } finally {
-          processing = false;
-        }
-        setRecurringRules(readRules());
-      };
-      runLocal();
-      return subscribeLocal(runLocal);
-    }
-
-    const q = query(collection(db, recurringPath));
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const rules = snapshot.docs.map((docSnap) => ({ ...docSnap.data(), id: docSnap.id }) as RecurringRule);
-      setRecurringRules(rules);
-
-      // Transactions need the server; the effect re-runs when the connection is back.
-      if (!navigator.onLine) return;
-      rules.forEach((rule) => {
-        if (dueMonths(rule, new Date()).length === 0) return;
-
-        const flightKey = `${user.uid}:${rule.id}`;
-        if (recurringInFlight.has(flightKey)) return;
-        recurringInFlight.add(flightKey);
-
-        const recurringRef = doc(db, recurringPath, rule.id);
-
-        runTransaction(db, async (transaction) => {
-          const fresh = await transaction.get(recurringRef);
-          if (!fresh.exists()) return;
-          const freshRule = { ...fresh.data(), id: rule.id } as RecurringRule;
-          const months = dueMonths(freshRule, new Date());
-          if (months.length === 0) return;
-          for (const charge of chargesFor(freshRule, months)) {
-            transaction.set(doc(db, `users/${user.uid}/transactions/${charge.id}`), charge.data);
-          }
-          transaction.update(recurringRef, ruleUpdate(freshRule, months));
-        }).catch((error) => {
-          console.error("Error processing recurring transaction", error);
-        }).finally(() => {
-          recurringInFlight.delete(flightKey);
-        });
-      });
-    }, (error) => {
-      console.error("Error fetching recurring transactions", error);
-    });
-
-    return () => unsubscribe();
-  }, [user, isAuthReady, isOnline]);
-
   // Al elegir otro tipo en el formulario se vuelve a la primera categoría de ese tipo.
   // No va en un efecto: abrir un movimiento para editarlo también cambia el tipo y le pisaba la categoría.
   const changeType = (next: TransactionType) => {
@@ -725,6 +588,11 @@ export default function App() {
     }
     await waitForWrite(deleteDoc(doc(db, path)), (error) => handleFirestoreError(error, OperationType.DELETE, path));
   };
+
+  const {
+    recurringRules, confirmEndRuleId, setConfirmEndRuleId, endRecurringRule, updateRecurringRule,
+    fixedSuggestions, nextMonthLabel, dismissSuggestion, addSuggestionAsFixed,
+  } = useRecurringRules({ user, isAuthReady, isOnline, activeTab, transactions, dismissedSuggestions, persistSet, persistDelete, showToast });
 
   const removedAutomaticIds = useRef(new Set<string>());
   useEffect(() => {
@@ -826,46 +694,11 @@ export default function App() {
     return Number.isInteger(value) && value >= 2 && value <= 120 ? value : null;
   })();
 
-  const endRecurringRule = async (rule: RecurringRule) => {
-    if (!user) return;
-    try {
-      await persistSet(
-        `users/${user.uid}/recurringTransactions/${rule.id}`,
-        { active: false, endedAt: new Date().toISOString() },
-        'update'
-      );
-      setConfirmEndRuleId(null);
-      showToast(`«${rule.description}» ya no se va a cargar más. Lo que ya se cargó queda.`, 'info');
-    } catch (error) {
-      console.error('Error ending recurring rule', error);
-      showToast('No se pudo finalizar. Probá de nuevo.', 'error');
-    }
-  };
-
-  const updateRecurringRule = async (rule: RecurringRule, edit: RuleEdit): Promise<string | null> => {
-    if (!user) return 'No hay sesión activa.';
-    const result = ruleEditUpdate(rule, edit, new Date());
-    if ('error' in result) return result.error;
-    try {
-      await persistSet(`users/${user.uid}/recurringTransactions/${rule.id}`, result.update, 'update');
-      showToast(
-        result.update.active === false
-          ? `«${result.update.description}» se terminó: ya tiene todas sus cuotas cargadas.`
-          : `«${result.update.description}» actualizado. Se aplica desde la próxima carga.`
-      );
-      return null;
-    } catch (error) {
-      console.error('Error updating recurring rule', error);
-      return 'No se pudo guardar. Probá de nuevo.';
-    }
-  };
-
   const recurringCategoryOptions = (ruleType: string) => {
     const key = ruleType as TransactionType;
     return sortCategories([...(DEFAULT_CATEGORIES[key] || []), ...(customCategories[key] || [])]);
   };
 
-  // Only writes the one budgets document; movements are just read to show progress.
   const saveGoals = async (next: Goals): Promise<boolean> => {
     if (!user) return false;
     try {
@@ -882,6 +715,7 @@ export default function App() {
     }
   };
 
+  // Only writes the one budgets document; movements are just read to show progress.
   const saveBudgets = async (limits: BudgetLimits): Promise<boolean> => {
     if (!user) return false;
     try {
@@ -892,62 +726,6 @@ export default function App() {
       console.error('Budgets save error', error);
       showToast('No se pudieron guardar los presupuestos. Intentá de nuevo.', 'error');
       return false;
-    }
-  };
-
-  const fixedSuggestions = useMemo(
-    () => (activeTab === 'fixed' ? recurringSuggestions(transactions, recurringRules, dismissedSuggestions) : []),
-    [activeTab, transactions, recurringRules, dismissedSuggestions],
-  );
-  const nextMonthLabel = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString('es-AR', { month: 'long' });
-  }, []);
-
-  // Only writes the one suggestions document (the list of "No es fijo").
-  const saveDismissed = async (keys: string[]) => {
-    if (!user) return;
-    await persistSet(`users/${user.uid}/settings/suggestions`, { dismissedRecurring: keys, updatedAt: serverTimestamp() });
-  };
-
-  const dismissSuggestion = async (suggestion: RecurringSuggestion) => {
-    const previous = dismissedSuggestions;
-    try {
-      await saveDismissed(cleanDismissed([...previous, suggestion.key]));
-      showToast(`Listo, no vamos a sugerir «${suggestion.description}» de nuevo.`, 'info', {
-        label: 'Deshacer',
-        onClick: () => { void saveDismissed(previous).catch(() => showToast('No se pudo deshacer. Intentá de nuevo.', 'error')); },
-      });
-    } catch (error) {
-      console.error('Dismiss suggestion error', error);
-      showToast('No se pudo guardar. Intentá de nuevo.', 'error');
-    }
-  };
-
-  // Creates a Fijo exactly like ticking "Se repite"; the first automatic charge is next month.
-  const addSuggestionAsFixed = async (suggestion: RecurringSuggestion) => {
-    if (!user) return;
-    const ruleId = crypto.randomUUID();
-    const rulePath = `users/${user.uid}/recurringTransactions/${ruleId}`;
-    try {
-      await persistSet(rulePath, {
-        userId: user.uid,
-        type: 'expense',
-        amount: suggestion.amount,
-        category: suggestion.category,
-        description: suggestion.description,
-        dayOfMonth: suggestion.dayOfMonth,
-        lastProcessedMonth: calendarMonth(new Date()),
-        active: true,
-        createdAt: serverTimestamp(),
-      });
-      showToast(`«${suggestion.description}» quedó en Fijos. Se carga solo desde ${nextMonthLabel}.`, 'success', {
-        label: 'Deshacer',
-        onClick: () => { void persistDelete(rulePath).catch(() => showToast('No se pudo deshacer. Intentá de nuevo.', 'error')); },
-      });
-    } catch (error) {
-      console.error('Add suggestion error', error);
-      showToast('No se pudo agregar a Fijos. Intentá de nuevo.', 'error');
     }
   };
 
@@ -1222,21 +1000,7 @@ export default function App() {
   }, [transactions, timeFilter, startDate, endDate]);
 
   const filteredTransactions = useMemo(() => {
-    let result = timeFilteredTransactions;
-    
-    if (expandedBox && expandedBox !== 'balance') {
-      result = result.filter(t => t.type === expandedBox);
-    }
-    
-    if (searchTerm) {
-      const lowerSearch = searchTerm.toLowerCase();
-      result = result.filter(t => 
-        t.category.toLowerCase().includes(lowerSearch) || 
-        t.description.toLowerCase().includes(lowerSearch)
-      );
-    }
-    
-    return result;
+    return filterMovements(timeFilteredTransactions, expandedBox, searchTerm);
   }, [timeFilteredTransactions, expandedBox, searchTerm]);
 
   // Historial also narrows by category (from its picker or from a bar in Análisis).
@@ -1256,52 +1020,14 @@ export default function App() {
     // Otherwise we use timeFilteredTransactions for the period totals
     const source = searchTerm ? filteredTransactions : timeFilteredTransactions;
 
-    return source.reduce(
-      (acc, curr) => {
-        if (curr.type === 'income') {
-          acc.totalIncome += curr.amount;
-          acc.balance += curr.amount;
-        } else if (curr.type === 'expense') {
-          acc.totalExpense += curr.amount;
-          acc.balance -= curr.amount;
-        } else if (curr.type === 'refund') {
-          acc.totalRefund += curr.amount;
-          acc.balance += curr.amount;
-          acc.totalExpense -= curr.amount;
-        } else if (curr.type === 'saving') {
-          acc.totalSaving += curr.amount;
-          acc.balance -= curr.amount;
-        }
-        return acc;
-      },
-      { totalIncome: 0, totalExpense: 0, totalRefund: 0, totalSaving: 0, balance: 0 }
-    );
+    return periodTotals(source);
   }, [timeFilteredTransactions, filteredTransactions, searchTerm]);
 
   // Todo lo ahorrado menos lo retirado, sin importar el período elegido.
   const accumulatedSaving = useMemo(() => savedTotals(transactions), [transactions]);
 
   const boxBreakdown = useMemo(() => {
-    if (!expandedBox || expandedBox === 'balance') return null;
-    
-    let relevantTx = filteredTransactions.filter(t => t.type === expandedBox);
-    
-    // If we are looking at expenses, we should also include refunds as negative expenses
-    // to match the net totalExpense calculation
-    if (expandedBox === 'expense') {
-      const refunds = filteredTransactions.filter(t => t.type === 'refund');
-      relevantTx = [...relevantTx, ...refunds.map(r => ({ ...r, amount: -r.amount }))];
-    }
-
-    const grouped = relevantTx.reduce((acc, curr) => {
-      const categoryName = getGroupedCategory(curr.category, curr.type, curr.description);
-      acc[categoryName] = (acc[categoryName] || 0) + curr.amount;
-      return acc;
-    }, {} as Record<string, number>);
-    
-    return Object.entries(grouped)
-      .map(([name, value]) => ({ name, value: value as number }))
-      .sort((a, b) => b.value - a.value);
+    return boxCategories(filteredTransactions, expandedBox);
   }, [filteredTransactions, expandedBox]);
 
   const formatCurrency = (value: number) => {
@@ -1322,77 +1048,10 @@ export default function App() {
 
   const exportToCSV = () => downloadCsv(filteredTransactions);
 
-  // Full copy of everything (movements, fixed, groups, categories) as a file. Read-only.
-  const exportBackup = async () => {
-    if (!user) return;
-    try {
-      // Si no se pueden leer los compartidos, la copia de tus datos se hace igual y se avisa.
-      const [{ groups, groupExpenses }, sharedGroups] = await Promise.all([
-        loadGroupsForBackup(user),
-        loadSharedForBackup(user).catch((error) => {
-          console.error('Backup: could not read shared groups', error);
-          return null;
-        }),
-      ]);
-      const now = new Date();
-      const backup = buildBackup(
-        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, goals, periodCutoff: cutoff, dismissedSuggestions, groups, groupExpenses, ...(sharedGroups ? { sharedGroups } : {}) },
-        now
-      );
-      downloadBackup(backup, backupFileName(now));
-      saveBackupState({ lastAt: now.getTime() });
-      showToast(`Copia descargada: ${backup.counts.transactions} movimientos, ${backup.counts.recurring} fijos y ${backup.counts.groups + (sharedGroups?.length ?? 0)} grupos.`, 'success');
-      if (!sharedGroups) showToast('Los grupos compartidos no se pudieron leer y no están en esta copia.', 'info');
-    } catch (error) {
-      console.error('Backup error', error);
-      showToast('No se pudo armar la copia de seguridad. Revisá tu conexión e intentá de nuevo.', 'error');
-    }
-  };
-
-  // Lo que la cuenta tiene hoy, para que restaurar sepa qué ya existe y no lo toque.
-  const loadRestoreCurrent = async (): Promise<RestoreCurrent> => {
-    const { groups, groupExpenses } = user ? await loadGroupsForBackup(user) : { groups: [], groupExpenses: [] };
-    const ids = (rows: unknown[]) => new Set(rows.map((row) => String((row as { id?: unknown }).id)));
-    return {
-      transactionIds: new Set(transactions.map((t) => t.id)),
-      recurringIds: new Set(recurringRules.map((rule) => rule.id)),
-      groupIds: ids(groups),
-      groupExpenseIds: ids(groupExpenses),
-      customCategories,
-      budgets: budgetLimits,
-      goals,
-      cutoff,
-      dismissed: dismissedSuggestions,
-    };
-  };
-
-  const restoreBackup = async (plan: RestorePlan, current: RestoreCurrent): Promise<boolean> => {
-    if (!user) return false;
-    try {
-      const applied = await applyRestore(user, plan, current, { persistSet, persistDelete, stamp: () => serverTimestamp() });
-      const added = plan.writes.length;
-      showToast(
-        added > 0 ? `Listo: se agregaron ${added} ${added === 1 ? 'dato' : 'datos'} de la copia.` : 'Listo: se sumaron los ajustes de la copia.',
-        'success',
-        {
-          label: 'Deshacer',
-          onClick: () => {
-            applied.undo().then(
-              () => showToast('Listo, quedó como estaba antes de restaurar.', 'info'),
-              (error) => {
-                console.error('Restore undo error', error);
-                showToast('No se pudo deshacer del todo. Probá de nuevo.', 'error');
-              }
-            );
-          },
-        }
-      );
-      return true;
-    } catch (error) {
-      console.error('Restore error', error);
-      return false;
-    }
-  };
+  const { reminder, snoozeReminder, exportBackup, loadRestoreCurrent, restoreBackup } = useBackup({
+    user, transactions, recurringRules, customCategories, budgetLimits, goals, cutoff, dismissedSuggestions,
+    persistSet, persistDelete, showToast,
+  });
 
   const exportToExcel = async () => {
     // Excel library is only downloaded when someone exports.
@@ -1411,24 +1070,12 @@ export default function App() {
 
   const chartPieData = useMemo(() => {
     if (!expandedBox || expandedBox === 'balance') {
-      // Default: Gastos + Ahorros
-      const expenses = filteredTransactions.filter(t => t.type === 'expense' || t.type === 'saving');
-      const grouped = expenses.reduce((acc, curr) => {
-        const categoryName = getGroupedCategory(curr.category, curr.type, curr.description);
-        acc[categoryName] = (acc[categoryName] || 0) + curr.amount;
-        return acc;
-      }, {} as Record<string, number>);
-      return Object.entries(grouped)
-        .map(([name, value]) => ({ name, value: Number(value) }))
-        .sort((a, b) => b.value - a.value);
+      return spendingCategories(filteredTransactions);
     }
     
     // If a box is expanded, show its categories
     return boxBreakdown || [];
   }, [expandedBox, filteredTransactions, boxBreakdown]);
-
-  const rangeInvalid = timeFilter === 'custom' && isRangeInvalid(startDate, endDate);
-  const activePeriodLabel = timeFilter === 'cycle' ? selectionLabel(cycleEnd, cycleSpan) : formatPeriodLabel(timeFilter, startDate, endDate);
 
   // Análisis: totals of the period, the same stretch just before it, and the last 6 months.
   // The search box applies here too, so the numbers match the list.
@@ -1446,61 +1093,6 @@ export default function App() {
       months: monthlySeries(searched, seriesEndMonth(timeFilter, endDate), 6),
     };
   }, [activeTab, searchTerm, transactions, timeFilteredTransactions, timeFilter, startDate, endDate, cycleEnd, cycleSpan, cutoff]);
-  const isPinned = !!(
-    pinnedPeriod &&
-    timeFilter === 'custom' &&
-    pinnedPeriod.start === startDate &&
-    pinnedPeriod.end === endDate
-  );
-
-  const pinPeriod = () => {
-    if (!startDate && !endDate) return;
-    if (isRangeInvalid(startDate, endDate)) return;
-    const next = { start: startDate, end: endDate };
-    localStorage.setItem(PINNED_PERIOD_KEY, JSON.stringify(next));
-    setPinnedPeriod(next);
-    setTimeFilter('custom');
-  };
-
-  const unpinPeriod = () => {
-    localStorage.removeItem(PINNED_PERIOD_KEY);
-    setPinnedPeriod(null);
-    setTimeFilter('all');
-    setStartDate('');
-    setEndDate('');
-  };
-
-  const restorePinnedPeriod = () => {
-    if (!pinnedPeriod) return;
-    setTimeFilter('custom');
-    setStartDate(pinnedPeriod.start);
-    setEndDate(pinnedPeriod.end);
-  };
-
-  // Ver los meses con nombre: calcula las fechas de la selección y las deja en el filtro de siempre.
-  const applyCycle = (endKey: string, span: Span, cut: Cutoff = cutoff) => {
-    const range = selectionRange(endKey, span, cut);
-    setCycleEnd(endKey);
-    setCycleSpan(span);
-    setStartDate(range.start);
-    setEndDate(range.end);
-    setTimeFilter('cycle');
-  };
-
-  useEffect(() => {
-    if (timeFilter === 'cycle') applyCycle(currentCycleKey(cutoff), cycleSpan, cutoff);
-    // Solo cuando cambia el corte guardado.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cutoff]);
-
-  const handleTimeFilter = (value: TimeFilter) => {
-    if (value === 'cycle') {
-      applyCycle(currentCycleKey(cutoff), cycleSpan);
-      return;
-    }
-    setTimeFilter(value);
-  };
-
   const saveCutoff = async (next: Cutoff): Promise<boolean> => {
     if (!user) return false;
     try {
@@ -1515,20 +1107,6 @@ export default function App() {
     }
   };
 
-  const currentKey = currentCycleKey(cutoff);
-  const cycleControls = {
-    label: selectionLabel(cycleEnd, cycleSpan),
-    caption: rangeCaption(startDate, endDate),
-    cutoffText: describeCutoff(cutoff),
-    span: cycleSpan,
-    spans: SPANS,
-    onSpan: (n: number) => applyCycle(cycleEnd, cleanSpan(n)),
-    onPrev: () => applyCycle(shiftKey(cycleEnd, -1), cycleSpan),
-    onNext: () => applyCycle(shiftKey(cycleEnd, 1), cycleSpan),
-    canNext: cycleEnd < currentKey,
-    onEditCutoff: () => setShowCutoffDialog(true),
-  };
-
   if (!isAuthReady) {
     return (
       <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 flex items-center justify-center">
@@ -1540,8 +1118,6 @@ export default function App() {
   if (!user) {
     return <LoginScreen onLogin={handleLogin} isLoggingIn={isLoggingIn} loginError={loginError} invited={!!pendingJoin} />;
   }
-
-  const reminder = backupReminder(backupState, transactions.length);
 
   const renderTransactionRow = (t: Transaction, selectable: boolean) => (
     <React.Fragment key={t.id}><TransactionRow t={t} selectable={selectable} selectedTransactionIds={selectedTransactionIds} toggleTransactionSelection={toggleTransactionSelection} handleEdit={handleEdit} handleDelete={handleDelete} formatCurrency={formatCurrency} /></React.Fragment>
@@ -1602,7 +1178,7 @@ export default function App() {
         )}
 
         {activeTab === 'home' && reminder && (
-          <BackupReminder days={reminder.days} onBackup={exportBackup} onSnooze={() => saveBackupState({ ...backupState, snoozedAt: Date.now() })} />
+          <BackupReminder days={reminder.days} onBackup={exportBackup} onSnooze={snoozeReminder} />
         )}
 
         {activeTab === 'home' && (
@@ -1742,41 +1318,7 @@ export default function App() {
         )}
       </main>
 
-      <nav aria-label="Secciones" className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-zinc-200/70 dark:border-zinc-800 pb-[env(safe-area-inset-bottom)]">
-        <div className="grid grid-cols-5 max-w-lg mx-auto">
-          {MOBILE_TABS.flatMap(({ id, label, icon: Icon }, index) => {
-            const tab = (
-              <button
-                key={id}
-                onClick={() => goToTab(id)}
-                aria-current={activeTab === id ? 'page' : undefined}
-                className={`flex flex-col items-center gap-1 pt-2.5 pb-2 text-[11px] font-medium transition-colors ${
-                  activeTab === id ? 'text-emerald-700 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'
-                }`}
-              >
-                <span className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors ${activeTab === id ? 'bg-emerald-100 dark:bg-emerald-900/40' : ''}`}>
-                  <Icon size={20} />
-                </span>
-                {label}
-              </button>
-            );
-            if (index !== 2) return [tab];
-            // The "+" sits in the middle slot, raised a little above the bar.
-            return [
-              <div key="add" className="flex justify-center">
-                <button
-                  onClick={openAddSheet}
-                  aria-label="Nuevo movimiento"
-                  className="-mt-5 w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-900/25 ring-4 ring-white dark:ring-zinc-900 flex items-center justify-center active:scale-95 transition-transform"
-                >
-                  <Plus size={28} />
-                </button>
-              </div>,
-              tab,
-            ];
-          })}
-        </div>
-      </nav>
+      <MobileNav activeTab={activeTab} goToTab={goToTab} openAddSheet={openAddSheet} />
 
       {showMonthSummary && (
         <Suspense fallback={null}>

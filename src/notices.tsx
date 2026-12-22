@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 
 export type ToastAction = { label: string; onClick: () => void };
+export type ShowToast = (message: string, type?: 'success' | 'error' | 'info', action?: ToastAction) => void;
 export type Toast = { id: string; type: 'success' | 'error' | 'info'; message: string; action?: ToastAction };
 type ConfirmDialogState = { title: string; message: string; confirmLabel: string; resolve: (ok: boolean) => void };
 
