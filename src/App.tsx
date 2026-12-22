@@ -1,10 +1,10 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { X } from 'lucide-react';
 import { auth, db, googleProvider } from './firebase';
 import { signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, User, GoogleAuthProvider, browserPopupRedirectResolver } from 'firebase/auth';
 import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, serverTimestamp, getDocFromServer } from 'firebase/firestore';
 import { LOCAL_USER, isLocalUser, enableLocalMode, subscribeLocal, readLocal, writeLocal, deleteLocal, hydrateFromServer } from './localStore';
-import { formatPeriodLabel, transactionInPeriod } from './periodFilter';
+import { formatPeriodLabel } from './periodFilter';
 import { localIsoDate } from './dates';
 import { LazySection, lazyRetry } from './LazySection';
 import { useGoogleSheets } from './useGoogleSheets';
@@ -15,10 +15,9 @@ import { HomeTab } from './HomeTab';
 import GoalsCard from './GoalsCard';
 import { cleanGoals, savingCategories, type Goals } from './goals';
 import { useGoals } from './useGoals';
-import { downloadCsv, downloadExcel } from './exportFiles';
+import { downloadCsv, exportExcel } from './exportFiles';
 import { useExchangeRates } from './useExchangeRates';
-import { savedTotals, signedUsd, usdOf, type Withdrawal } from './savings';
-import UpcomingPaymentsCard from './UpcomingPaymentsCard';
+import { signedUsd, usdOf, type Withdrawal } from './savings';
 import { AnalysisTab, loadFinancialAnalysis } from './AnalysisTab';
 import { ConfirmDialog, DeleteSelectedModal, ToastStack, useNotices } from './notices';
 import { waitForWrite } from './offline';
@@ -27,35 +26,32 @@ import type { QuickItem, QuickType } from './quickEntry';
 import { cleanLimits, type BudgetLimits } from './budgets';
 import { cleanDismissed } from './recurringSuggestions';
 import { CutoffDialog } from './CutoffDialog';
-import { WelcomeDialog, WELCOME_SEEN_KEY } from './WelcomeDialog';
+import { WelcomeDialog } from './WelcomeDialog';
 import { JoinGroupDialog } from './JoinGroupDialog';
 import { RestoreBackupDialog } from './RestoreBackupDialog';
-import { parseJoinParam } from './sharedGroups';
-import { NATURAL_CUTOFF, cleanCutoff, previousSelection, type Cutoff } from './cycles';
+import { NATURAL_CUTOFF, cleanCutoff, type Cutoff } from './cycles';
 import { AppHeader, type AppTab } from './AppHeader';
 import { TransactionRow } from './TransactionRow';
 import WithdrawSavingsDialog from './WithdrawSavingsDialog';
-import { categoryOptions, matchesCategory, type CategoryFilter } from './historyFilter';
 import { LoginScreen } from './LoginScreen';
 import { MobileNav } from './MobileNav';
-import { boxCategories, filterMovements, periodTotals, spendingCategories } from './moneySummary';
+import { FixedTab, loadRecurringRules, loadSuggestedFixed } from './FixedTab';
+import { useConnection, useDarkMode, useIsDesktop } from './useDevice';
+import { useMovementViews } from './useMovementViews';
+import { useWelcome } from './useWelcome';
+import { formatCurrency } from './moneySummary';
 import { useBackup } from './useBackup';
 import { usePeriod } from './usePeriod';
 import { useRecurringRules } from './useRecurringRules';
-import { inRange, monthlySeries, previousPeriod, seriesEndMonth, sumTotals } from './analysisStats';
 import { automaticDuplicateIds, dayFromIsoDate, installmentTag, monthFromIsoDate } from './recurring';
 
 import { PeriodFilter } from './PeriodFilter';
-import { DEFAULT_CATEGORIES, sortCategories, topCategories, type Transaction, type TransactionType } from './categories';
+import { DEFAULT_CATEGORIES, sortCategories, type Transaction, type TransactionType } from './categories';
 
 const ShareSummaryDialog = lazy(() => import('./ShareSummaryDialog'));
 // Parts of the app that are only needed in one tab: downloaded when first used (and ahead of time when idle).
 const loadGroupsCard = () => import('./GroupsCard');
-const loadRecurringRules = () => import('./RecurringRulesCard').then((m) => ({ default: m.RecurringRulesCard }));
-const loadSuggestedFixed = () => import('./SuggestedFixedCard');
 const GroupsCard = lazyRetry(loadGroupsCard);
-const RecurringRulesCard = lazyRetry(loadRecurringRules);
-const SuggestedFixedCard = lazyRetry(loadSuggestedFixed);
 
 // Mercado Pago linking was removed: delete the access token older versions kept on this device.
 try { localStorage.removeItem('mp_access_token'); } catch { /* storage unavailable */ }
@@ -155,20 +151,9 @@ export default function App() {
   const [recurringMode, setRecurringMode] = useState<'forever' | 'installments'>('forever');
   const [installmentCount, setInstallmentCount] = useState('6');
   const [showEndedRules, setShowEndedRules] = useState(false);
-  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
   const txLoadedRef = useRef(false);
-  const [showSyncing, setShowSyncing] = useState(false);
-
-  // Online writes confirm in well under a second; only mention syncing when it takes longer.
-  useEffect(() => {
-    if (!isOnline || !hasPendingWrites) {
-      setShowSyncing(false);
-      return;
-    }
-    const timer = setTimeout(() => setShowSyncing(true), 1200);
-    return () => clearTimeout(timer);
-  }, [isOnline, hasPendingWrites]);
+  const { isOnline, showSyncing } = useConnection(hasPendingWrites);
   const [selectedTransactionIds, setSelectedTransactionIds] = useState<string[]>([]);
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [showExportDropdown, setShowExportDropdown] = useState(false);
@@ -179,29 +164,10 @@ export default function App() {
   const [cutoff, setCutoff] = useState<Cutoff>(NATURAL_CUTOFF);
   const [showCutoffDialog, setShowCutoffDialog] = useState(false);
   const [txReady, setTxReady] = useState(false);
-  const [showWelcome, setShowWelcome] = useState(false);
   const [showRestore, setShowRestore] = useState(false);
-  // Link de invitación a un grupo compartido. Se guarda en el dispositivo para que sobreviva al inicio de sesión.
-  const [pendingJoin, setPendingJoin] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    const fromLink = parseJoinParam(window.location.search);
-    if (fromLink) {
-      localStorage.setItem('finanzas.pendingJoin', fromLink);
-      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
-      return fromLink;
-    }
-    return parseJoinParam(`?unirme=${localStorage.getItem('finanzas.pendingJoin') ?? ''}`);
-  });
   const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   const [showMonthSummary, setShowMonthSummary] = useState(false);
-  // Tailwind's lg breakpoint: the budgets card sits in the side column there and in the main column on phones.
-  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
-  useEffect(() => {
-    const query = window.matchMedia('(min-width: 1024px)');
-    const update = () => setIsDesktop(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
+  const isDesktop = useIsDesktop();
   const {
     sheetConfig,
     setSheetConfig,
@@ -236,9 +202,6 @@ export default function App() {
   const [isEditingExpense, setIsEditingExpense] = useState(false);
   const [expenseInput, setExpenseInput] = useState('');
 
-  // Expanded Box State
-  const [expandedBox, setExpandedBox] = useState<TransactionType | 'balance' | null>(null);
-
   // Currency Conversion State
   const [currency, setCurrency] = useState<'ARS' | 'USD'>('ARS');
   const [usdInput, setUsdInput] = useState(''); // al editar un ahorro: cuántos dólares eran
@@ -260,25 +223,13 @@ export default function App() {
     pinnedPeriod, isPinned, pinPeriod, unpinPeriod, restorePinnedPeriod,
     rangeInvalid, activePeriodLabel, cycleEnd, cycleSpan, cycleControls,
   } = usePeriod(cutoff, () => setShowCutoffDialog(true));
-  const [searchTerm, setSearchTerm] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(null);
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('theme') === 'dark' || 
-        (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    }
-    return false;
-  });
-
-  useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-    }
-  }, [isDarkMode]);
+  const {
+    searchTerm, setSearchTerm, categoryFilter, setCategoryFilter, expandedBox, setExpandedBox,
+    timeFilteredTransactions, filteredTransactions, historyTransactions, historyCategories,
+    totalIncome, totalExpense, totalRefund, totalSaving, balance, accumulatedSaving,
+    boxBreakdown, topExpenseCategories, chartPieData, analysisData,
+  } = useMovementViews({ transactions, activeTab, timeFilter, startDate, endDate, cycleEnd, cycleSpan, cutoff });
+  const [isDarkMode, setIsDarkMode] = useDarkMode();
 
   // Test connection on boot
   useEffect(() => {
@@ -344,24 +295,7 @@ export default function App() {
     return () => unsubscribe();
   }, [runningLocally, showToast]);
 
-  // Bienvenida: solo a quien entra por primera vez (sin movimientos) y una sola vez por dispositivo.
-  // En modo local (desarrollo) solo se muestra con ?bienvenida en la dirección.
-  useEffect(() => {
-    if (!user || !txReady || transactions.length > 0 || pendingJoin) return;
-    if (localStorage.getItem(WELCOME_SEEN_KEY)) return;
-    if (isLocalUser(user) && !new URLSearchParams(window.location.search).has('bienvenida')) return;
-    setShowWelcome(true);
-  }, [user, txReady, transactions.length, pendingJoin]);
-
-  const finishJoin = () => {
-    localStorage.removeItem('finanzas.pendingJoin');
-    setPendingJoin(null);
-  };
-
-  const closeWelcome = () => {
-    localStorage.setItem(WELCOME_SEEN_KEY, '1');
-    setShowWelcome(false);
-  };
+  const { showWelcome, openWelcome, closeWelcome, pendingJoin, finishJoin } = useWelcome(user, txReady && transactions.length === 0);
 
   const goals = useGoals(user, isAuthReady);
   // Corte de mes guardado en la cuenta. Solo actualiza si cambió, para no mover el período elegido.
@@ -508,16 +442,6 @@ export default function App() {
       unsubscribeSuggestions();
     };
   }, [user, isAuthReady]);
-
-  useEffect(() => {
-    const update = () => setIsOnline(navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, []);
 
   // Al elegir otro tipo en el formulario se vuelve a la primera categoría de ese tipo.
   // No va en un efecto: abrir un movimiento para editarlo también cambia el tipo y le pisaba la categoría.
@@ -994,49 +918,10 @@ export default function App() {
     }
   };
 
-  // Calculations
-  const timeFilteredTransactions = useMemo(() => {
-    return transactions.filter(t => transactionInPeriod(t.date, timeFilter, startDate, endDate));
-  }, [transactions, timeFilter, startDate, endDate]);
-
-  const filteredTransactions = useMemo(() => {
-    return filterMovements(timeFilteredTransactions, expandedBox, searchTerm);
-  }, [timeFilteredTransactions, expandedBox, searchTerm]);
-
-  // Historial also narrows by category (from its picker or from a bar in Análisis).
-  const historyTransactions = useMemo(
-    () => (categoryFilter ? filteredTransactions.filter((t) => matchesCategory(t, categoryFilter)) : filteredTransactions),
-    [filteredTransactions, categoryFilter],
-  );
-  const historyCategories = useMemo(() => categoryOptions(filteredTransactions), [filteredTransactions]);
-
   // When the list changes, drop the selection: "Eliminar (n)" must never delete rows you can no longer see.
   useEffect(() => {
     setSelectedTransactionIds([]);
   }, [expandedBox, searchTerm, categoryFilter, timeFilter, startDate, endDate]);
-
-  const { totalIncome, totalExpense, totalRefund, totalSaving, balance } = useMemo(() => {
-    // If searching, we use filteredTransactions to show the sum of results
-    // Otherwise we use timeFilteredTransactions for the period totals
-    const source = searchTerm ? filteredTransactions : timeFilteredTransactions;
-
-    return periodTotals(source);
-  }, [timeFilteredTransactions, filteredTransactions, searchTerm]);
-
-  // Todo lo ahorrado menos lo retirado, sin importar el período elegido.
-  const accumulatedSaving = useMemo(() => savedTotals(transactions), [transactions]);
-
-  const boxBreakdown = useMemo(() => {
-    return boxCategories(filteredTransactions, expandedBox);
-  }, [filteredTransactions, expandedBox]);
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('es-AR', {
-      style: 'currency',
-      currency: 'ARS',
-      minimumFractionDigits: 2,
-    }).format(value);
-  };
 
   const formatDisplayValue = (value: number, categoryName?: string) => {
     // Sin los dólares anotados se estima con la cotización de hoy; si están anotados, se muestran los pesos guardados.
@@ -1053,46 +938,8 @@ export default function App() {
     persistSet, persistDelete, showToast,
   });
 
-  const exportToExcel = async () => {
-    // Excel library is only downloaded when someone exports.
-    let XLSX: typeof import('xlsx');
-    try {
-      XLSX = await import('xlsx');
-    } catch {
-      showToast('No se pudo preparar el archivo de Excel. Revisá tu conexión e intentá de nuevo.', 'error');
-      return;
-    }
-    downloadExcel(XLSX, filteredTransactions);
-  };
+  const exportToExcel = () => exportExcel(filteredTransactions, showToast);
 
-  // Chart Data
-  const topExpenseCategories = useMemo(() => topCategories(timeFilteredTransactions, 'expense', 5), [timeFilteredTransactions]);
-
-  const chartPieData = useMemo(() => {
-    if (!expandedBox || expandedBox === 'balance') {
-      return spendingCategories(filteredTransactions);
-    }
-    
-    // If a box is expanded, show its categories
-    return boxBreakdown || [];
-  }, [expandedBox, filteredTransactions, boxBreakdown]);
-
-  // Análisis: totals of the period, the same stretch just before it, and the last 6 months.
-  // The search box applies here too, so the numbers match the list.
-  const analysisData = useMemo(() => {
-    if (activeTab !== 'analysis') return null;
-    const search = searchTerm.toLowerCase();
-    const matches = (t: Transaction) =>
-      !search || t.category.toLowerCase().includes(search) || t.description.toLowerCase().includes(search);
-    const searched = search ? transactions.filter(matches) : transactions;
-    const prevRange = timeFilter === 'cycle' ? previousSelection(cycleEnd, cycleSpan, cutoff) : previousPeriod(timeFilter, startDate, endDate);
-    return {
-      current: sumTotals(search ? timeFilteredTransactions.filter(matches) : timeFilteredTransactions),
-      previous: prevRange ? sumTotals(searched.filter((t) => inRange(t.date, prevRange.start, prevRange.end))) : null,
-      compareLabel: prevRange?.label ?? (timeFilter === 'all' ? 'Todo el historial' : 'Sin período para comparar'),
-      months: monthlySeries(searched, seriesEndMonth(timeFilter, endDate), 6),
-    };
-  }, [activeTab, searchTerm, transactions, timeFilteredTransactions, timeFilter, startDate, endDate, cycleEnd, cycleSpan, cutoff]);
   const saveCutoff = async (next: Cutoff): Promise<boolean> => {
     if (!user) return false;
     try {
@@ -1134,7 +981,7 @@ export default function App() {
         rangeInvalid={rangeInvalid} isPinned={isPinned} pinnedPeriod={pinnedPeriod}
         pinPeriod={pinPeriod} unpinPeriod={unpinPeriod} restorePinnedPeriod={restorePinnedPeriod}
         openAddSheet={openAddSheet} showExportDropdown={showExportDropdown} setShowExportDropdown={setShowExportDropdown}
-        exportToCSV={exportToCSV} exportToExcel={exportToExcel} exportBackup={exportBackup} openRestore={() => setShowRestore(true)} openWelcome={() => setShowWelcome(true)}
+        exportToCSV={exportToCSV} exportToExcel={exportToExcel} exportBackup={exportBackup} openRestore={() => setShowRestore(true)} openWelcome={openWelcome}
         sheetConfig={sheetConfig} isSyncingSheets={isSyncingSheets} syncToGoogleSheets={syncToGoogleSheets}
         setShowSheetsModal={setShowSheetsModal} handleLogin={handleLogin} handleLogout={handleLogout}
         isOnline={isOnline} showSyncing={showSyncing}
@@ -1254,33 +1101,21 @@ export default function App() {
         )}
 
         {activeTab === 'fixed' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <LazySection quiet>
-              <SuggestedFixedCard
-                suggestions={fixedSuggestions}
-                nextMonthLabel={nextMonthLabel}
-                formatCurrency={formatCurrency}
-                onAdd={addSuggestionAsFixed}
-                onDismiss={dismissSuggestion}
-              />
-            </LazySection>
-            <UpcomingPaymentsCard rules={recurringRules} formatCurrency={formatCurrency} />
-
-            <LazySection>
-              <RecurringRulesCard
-                rules={recurringRules}
-                confirmEndRuleId={confirmEndRuleId}
-                onAskEnd={setConfirmEndRuleId}
-                onEnd={endRecurringRule}
-                showEnded={showEndedRules}
-                onToggleEnded={() => setShowEndedRules((current) => !current)}
-                formatCurrency={formatCurrency}
-                categoryOptions={recurringCategoryOptions}
-                onSave={updateRecurringRule}
-              />
-            </LazySection>
-
-          </div>
+          <FixedTab
+            suggestions={fixedSuggestions}
+            nextMonthLabel={nextMonthLabel}
+            onAddSuggestion={addSuggestionAsFixed}
+            onDismissSuggestion={dismissSuggestion}
+            rules={recurringRules}
+            confirmEndRuleId={confirmEndRuleId}
+            onAskEnd={setConfirmEndRuleId}
+            onEnd={endRecurringRule}
+            showEnded={showEndedRules}
+            onToggleEnded={() => setShowEndedRules((current) => !current)}
+            onSave={updateRecurringRule}
+            categoryOptions={recurringCategoryOptions}
+            formatCurrency={formatCurrency}
+          />
         )}
 
         {activeTab === 'groups' && (

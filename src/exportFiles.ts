@@ -1,5 +1,6 @@
 // Descargas de movimientos en CSV y Excel. Solo leen.
 import type { Transaction } from './categories';
+import type { ShowToast } from './notices';
 
 const TYPE_LABEL: Record<Transaction['type'], string> = { expense: 'Gasto', income: 'Ingreso', refund: 'Reembolso', saving: 'Ahorro' };
 
@@ -48,4 +49,16 @@ export function downloadExcel(XLSX: typeof import('xlsx'), transactions: Transac
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(data), 'Finanzas');
   XLSX.writeFile(workbook, 'finanzas.xlsx');
+}
+
+export async function exportExcel(transactions: Transaction[], showToast: ShowToast) {
+  // Excel library is only downloaded when someone exports.
+  let XLSX: typeof import('xlsx');
+  try {
+    XLSX = await import('xlsx');
+  } catch {
+    showToast('No se pudo preparar el archivo de Excel. Revisá tu conexión e intentá de nuevo.', 'error');
+    return;
+  }
+  downloadExcel(XLSX, transactions);
 }
