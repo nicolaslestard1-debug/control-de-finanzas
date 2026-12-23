@@ -6,6 +6,7 @@ import { loadGroupsForBackup, loadSharedForBackup } from './backupLoad';
 import { backupReminder, readBackupState, writeBackupState, type BackupState } from './backupReminder';
 import type { BudgetLimits } from './budgets';
 import type { Transaction, TransactionType } from './categories';
+import type { CategoryLists } from './categoryChange';
 import type { Cutoff } from './cycles';
 import type { Goals } from './goals';
 import type { ShowToast } from './notices';
@@ -14,11 +15,12 @@ import type { RestoreCurrent, RestorePlan } from './restore';
 import { applyRestore } from './restoreWrite';
 
 // Copia de seguridad: descargarla, recordarla cada tanto y restaurarla.
-export function useBackup({ user, transactions, recurringRules, customCategories, budgetLimits, goals, cutoff, dismissedSuggestions, persistSet, persistDelete, showToast }: {
+export function useBackup({ user, transactions, recurringRules, customCategories, hiddenCategories, budgetLimits, goals, cutoff, dismissedSuggestions, persistSet, persistDelete, showToast }: {
   user: User | null;
   transactions: Transaction[];
   recurringRules: RecurringRule[];
   customCategories: Record<TransactionType, string[]>;
+  hiddenCategories: CategoryLists;
   budgetLimits: BudgetLimits;
   goals: Goals;
   cutoff: Cutoff;
@@ -51,7 +53,7 @@ export function useBackup({ user, transactions, recurringRules, customCategories
       ]);
       const now = new Date();
       const backup = buildBackup(
-        { transactions, recurring: recurringRules, customCategories, budgets: budgetLimits, goals, periodCutoff: cutoff, dismissedSuggestions, groups, groupExpenses, ...(sharedGroups ? { sharedGroups } : {}) },
+        { transactions, recurring: recurringRules, customCategories, hiddenCategories, budgets: budgetLimits, goals, periodCutoff: cutoff, dismissedSuggestions, groups, groupExpenses, ...(sharedGroups ? { sharedGroups } : {}) },
         now
       );
       downloadBackup(backup, backupFileName(now));
@@ -76,6 +78,7 @@ export function useBackup({ user, transactions, recurringRules, customCategories
       customCategories,
       budgets: budgetLimits,
       goals,
+      hiddenCategories,
       cutoff,
       dismissed: dismissedSuggestions,
     };

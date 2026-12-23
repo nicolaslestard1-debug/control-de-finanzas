@@ -183,3 +183,12 @@ describe('metas de ahorro', () => {
     expect(run(backup({ goals }), current).goals).toBeNull();
   });
 });
+
+describe('categorías ocultas', () => {
+  const lists = (expense: string[]) => ({ expense, income: [], refund: [], saving: [] });
+  it('vuelven solo si no hay ninguna oculta', () => {
+    expect(run(backup({ hiddenCategories: lists(['Ropa']) })).hidden).toEqual(lists(['Ropa']));
+    expect(run(backup()).hidden).toBeNull();
+    expect(run(backup({ hiddenCategories: lists(['Ropa']) }), { ...empty(), hiddenCategories: lists(['Viajes']) }).hidden).toBeNull();
+  });
+});

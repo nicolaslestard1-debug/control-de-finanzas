@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react';
 import { Calendar, Edit2, Plus, RefreshCw, Tag, X, AlignLeft, DollarSign } from 'lucide-react';
-import { DEFAULT_CATEGORIES, type CategoryChoices, type TransactionType } from './categories';
+import { firstCategory, type CategoryChoices, type TransactionType } from './categories';
 import { dayFromIsoDate } from './recurring';
 
 type Rate = 'blue' | 'mep' | 'custom';
@@ -29,6 +29,7 @@ export function AddMovementSheet({
   formatCurrency,
   handleSubmit,
   closeAddSheet,
+  openCategories,
 }: {
   type: TransactionType; setType: (value: TransactionType) => void;
   amount: string; setAmount: (value: string) => void;
@@ -52,6 +53,7 @@ export function AddMovementSheet({
   formatCurrency: (value: number) => string;
   handleSubmit: (event: FormEvent) => void | Promise<void>;
   closeAddSheet: () => void;
+  openCategories: () => void;
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4" onClick={closeAddSheet}>
@@ -241,7 +243,10 @@ export function AddMovementSheet({
 
             {/* Category */}
             <div>
-              <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Categoría</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Categoría</label>
+                <button type="button" onClick={openCategories} className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline">Mis categorías</button>
+              </div>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                   <Tag size={16} className="text-zinc-400 dark:text-zinc-500" />
@@ -262,7 +267,7 @@ export function AddMovementSheet({
                       onClick={() => {
                         setIsCustomCategory(false);
                         setCustomCategoryName('');
-                        setCategory(DEFAULT_CATEGORIES[type][0]);
+                        setCategory(firstCategory(type, choices));
                       }}
                       className="absolute right-2 p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded-lg transition-colors"
                     >
@@ -281,6 +286,8 @@ export function AddMovementSheet({
                     }}
                     className="block w-full pl-10 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-100 transition-all outline-none appearance-none"
                   >
+                    {/* Una oculta o un ajuste que se está editando: se muestra igual, para no cambiarla sin querer. */}
+                    {!choices.basic.includes(category) && !choices.own.includes(category) && <option value={category}>{category}</option>}
                     <optgroup label="Básicas">
                       {choices.basic.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
                     </optgroup>

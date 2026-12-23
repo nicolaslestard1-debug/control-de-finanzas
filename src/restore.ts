@@ -2,6 +2,7 @@
 // Este archivo solo calcula el plan (qué se agregaría); no escribe nada.
 import { cleanLimits, type BudgetLimits } from './budgets';
 import { cleanCutoff, NATURAL_CUTOFF, type Cutoff } from './cycles';
+import { cleanLists, type CategoryLists } from './categoryChange';
 import { cleanGoals, type Goals } from './goals';
 import { cleanDismissed } from './recurringSuggestions';
 import { calendarMonth } from './recurring';
@@ -22,6 +23,7 @@ export type RestoreCurrent = {
   customCategories: Cats;
   budgets: BudgetLimits;
   goals?: Goals;
+  hiddenCategories?: CategoryLists;
   cutoff: Cutoff;
   dismissed: string[];
 };
@@ -34,6 +36,7 @@ export type RestorePlan = {
   categories: { next: Cats; added: number } | null;
   budgets: BudgetLimits | null;
   goals: Goals | null;
+  hidden: CategoryLists | null;
   cutoff: Cutoff | null;
   dismissed: { next: string[]; added: number } | null;
   /** Grupos compartidos que trae la copia: se informan, no se restauran. */
@@ -257,6 +260,9 @@ export function planRestore(data: Record<string, unknown>, current: RestoreCurre
   const budgets = Object.keys(current.budgets).length === 0 && Object.keys(backupBudgets).length > 0 ? backupBudgets : null;
   const backupGoals = cleanGoals(data.goals);
   const goals = !current.goals?.items.length && backupGoals.items.length > 0 ? backupGoals : null;
+  const someHidden = (lists?: CategoryLists) => !!lists && Object.values(lists).some((list) => list.length > 0);
+  const backupHidden = cleanLists(data.hiddenCategories);
+  const hidden = !someHidden(current.hiddenCategories) && someHidden(backupHidden) ? backupHidden : null;
   const backupCutoff = cleanCutoff(data.periodCutoff);
   const cutoff = current.cutoff.kind === NATURAL_CUTOFF.kind && backupCutoff.kind !== 'natural' ? backupCutoff : null;
 
@@ -264,6 +270,6 @@ export function planRestore(data: Record<string, unknown>, current: RestoreCurre
   const newDismissed = backupDismissed.filter((key) => !current.dismissed.includes(key));
   const dismissed = newDismissed.length > 0 ? { next: [...current.dismissed, ...newDismissed], added: newDismissed.length } : null;
 
-  const hasChanges = writes.length > 0 || !!categories || !!budgets || !!goals || !!cutoff || !!dismissed;
-  return { ok: true, plan: { counts, writes, categories, budgets, goals, cutoff, dismissed, sharedGroups: arrayOf(data.sharedGroups).length, hasChanges } };
+  const hasChanges = writes.length > 0 || !!categories || !!budgets || !!goals || !!hidden || !!cutoff || !!dismissed;
+  return { ok: true, plan: { counts, writes, categories, budgets, goals, hidden, cutoff, dismissed, sharedGroups: arrayOf(data.sharedGroups).length, hasChanges } };
 }

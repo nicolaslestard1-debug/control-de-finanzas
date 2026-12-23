@@ -25,6 +25,7 @@ type LocalDB = {
   suggestions: Record<string, unknown> | null;
   period: Record<string, unknown> | null;
   goals: Record<string, unknown> | null;
+  categories: Record<string, unknown> | null;
 };
 
 const emptyDb = (): LocalDB => ({
@@ -38,6 +39,7 @@ const emptyDb = (): LocalDB => ({
   suggestions: null,
   period: null,
   goals: null,
+  categories: null,
 });
 
 const listeners = new Set<() => void>();
@@ -146,7 +148,7 @@ export function writeLocal(path: string, data: Record<string, unknown>, mode: 's
     table[parts[3]] = mode === 'update'
       ? { ...table[parts[3]], ...payload, id: parts[3] }
       : { ...payload, id: parts[3] };
-  } else if (parts[2] === 'settings' && (parts[3] === 'budgets' || parts[3] === 'suggestions' || parts[3] === 'period' || parts[3] === 'goals')) {
+  } else if (parts[2] === 'settings' && (parts[3] === 'budgets' || parts[3] === 'suggestions' || parts[3] === 'period' || parts[3] === 'goals' || parts[3] === 'categories')) {
     const key = parts[3];
     db[key] = mode === 'update' ? { ...(db[key] || {}), ...payload } : payload;
   } else if (parts[2] === 'settings') {
@@ -165,7 +167,7 @@ export function deleteLocal(path: string): void {
     delete db.recurring[parts[3]];
   } else if ((parts[2] === 'groups' || parts[2] === 'groupExpenses') && parts[3]) {
     delete db[parts[2]][parts[3]];
-  } else if (parts[2] === 'settings' && (parts[3] === 'budgets' || parts[3] === 'suggestions' || parts[3] === 'period' || parts[3] === 'goals')) {
+  } else if (parts[2] === 'settings' && (parts[3] === 'budgets' || parts[3] === 'suggestions' || parts[3] === 'period' || parts[3] === 'goals' || parts[3] === 'categories')) {
     db[parts[3]] = null;
   } else if (parts[2] === 'settings') {
     db.sheets = null;

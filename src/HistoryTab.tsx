@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, Search, Trash2, Wallet, X } from 'lucide-react';
+import { ChevronDown, Search, Tags, Trash2, Wallet, X } from 'lucide-react';
 import type { Transaction, TransactionType } from './categories';
 import type { CategoryFilter } from './historyFilter';
 
@@ -27,6 +27,7 @@ export function HistoryTab({
   toggleAllTransactionsSelection,
   handleDeleteSelected,
   renderTransactionRow,
+  openCategories,
 }: {
   historyTransactions: Transaction[];
   historyCategories: string[];
@@ -41,6 +42,7 @@ export function HistoryTab({
   toggleAllTransactionsSelection: () => void;
   handleDeleteSelected: () => void;
   renderTransactionRow: (t: Transaction, selectable: boolean) => ReactNode;
+  openCategories: () => void;
 }) {
   return (
     <>
@@ -101,6 +103,10 @@ export function HistoryTab({
               </select>
               <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
             </div>
+            <button type="button" onClick={openCategories} className="flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-400 hover:underline">
+              <Tags size={14} />
+              Mis categorías
+            </button>
             {categoryFilter && (
               <button
                 type="button"

@@ -37,6 +37,8 @@ export const sortCategories = (categories: string[]) =>
 const plain = (text: string) =>
   text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
+export const sameName = (a: string, b: string) => plain(a) !== '' && plain(a) === plain(b);
+
 // Palabras enteras, también en plural: "Bar" es una salida, "Barbería" no.
 const anyWord = (words: string[]) => new RegExp(`\\b(?:${words.join('|')})(?:s|es)?\\b`);
 const GOING_OUT = anyWord(['social', 'show', 'recreativo', 'salida', 'cine', 'teatro', 'restaurante', 'bar']);
@@ -46,14 +48,19 @@ export type CategoryChoices = { basic: string[]; own: string[] };
 
 // Lo que se ofrece al elegir: las básicas, y aparte las propias (las que agregó la persona y cualquiera
 // que ya tenga en uso, así ninguna categoría vieja desaparece). Los ajustes no se eligen a mano.
-export function categoryChoices(type: TransactionType, custom: string[], used: { type: string; category: string }[]): CategoryChoices {
+export function categoryChoices(type: TransactionType, custom: string[], used: { type: string; category: string }[], hidden: string[] = []): CategoryChoices {
   const basic = DEFAULT_CATEGORIES[type] ?? [];
+  const shown = (name: string) => name === 'Otros' || !hidden.includes(name); // "Otros" siempre está
   const names = [...(custom ?? []), ...used.filter((row) => row.type === type).map((row) => row.category)];
   return {
-    basic: sortCategories(basic),
-    own: sortCategories(names.filter((name) => name && name !== 'Ajuste' && !basic.includes(name))),
+    basic: sortCategories(basic.filter(shown)),
+    own: sortCategories(names.filter((name) => name && name !== 'Ajuste' && !basic.includes(name) && shown(name))),
   };
 }
+
+// Con cuál arranca el formulario: la primera básica que no esté oculta.
+export const firstCategory = (type: TransactionType, choices: CategoryChoices) =>
+  DEFAULT_CATEGORIES[type].find((name) => choices.basic.includes(name)) ?? 'Otros';
 
 export const getGroupedCategory = (category: string, type: TransactionType, description?: string) => {
   if (type === 'saving') {

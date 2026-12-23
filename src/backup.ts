@@ -8,6 +8,7 @@ export type BackupInput = {
   customCategories: unknown;
   budgets: unknown;
   goals?: unknown;
+  hiddenCategories?: unknown;
   periodCutoff?: unknown;
   dismissedSuggestions: unknown;
   groups: unknown[];
