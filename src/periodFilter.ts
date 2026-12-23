@@ -6,6 +6,9 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const PINNED_PERIOD_KEY = 'finanzas.pinnedPeriod';
 
+// Si lo último que se eligió en este dispositivo fue ver "Por meses", cuántos meses. Se guarda para abrir igual la próxima vez.
+export const CYCLE_VIEW_KEY = 'finanzas.verPorMeses';
+
 export function parsePinnedPeriod(raw: string | null): PinnedPeriod | null {
   if (!raw) return null;
   try {

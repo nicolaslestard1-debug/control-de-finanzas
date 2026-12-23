@@ -78,3 +78,22 @@ test('Mi corte de mes: un día inválido no se puede guardar', async ({ page, re
   await dialog.getByRole('button', { name: 'Cancelar' }).click();
   expect(await savedCutoff(request)).toBeNull();
 });
+
+test('Por meses: se recuerda al recargar aunque haya un período fijado, y al elegir otra cosa se olvida', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('finanzas.pinnedPeriod', JSON.stringify({ start: '2026-11-30', end: '' })));
+  await openApp(page);
+  await expect(periodo(page)).toHaveValue('custom');
+
+  await periodo(page).selectOption('cycle');
+  await boton(page, 'Editar período').click();
+  await boton(page, '3 meses').click();
+  const elegido = await periodo(page).locator('option:checked').innerText();
+  await page.reload();
+  await expect(periodo(page)).toHaveValue('cycle');
+  await expect(periodo(page).locator('option:checked')).toHaveText(elegido);
+
+  await periodo(page).selectOption('month');
+  await page.reload();
+  await expect(periodo(page)).toHaveValue('custom'); // el fijado sigue guardado
+});
