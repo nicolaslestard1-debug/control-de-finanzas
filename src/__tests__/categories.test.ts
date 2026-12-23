@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { topCategories } from '../categories';
+import { categoryChoices, getGroupedCategory, topCategories } from '../categories';
 
 const tx = (type: 'expense' | 'income' | 'saving' | 'refund', category: string, amount: number) => ({
   type,
@@ -31,5 +31,26 @@ describe('top categories', () => {
     const { items, total } = topCategories([...many, tx('expense', 'Ajuste', -500)], 'expense', 3);
     expect(items.map((i) => i.name)).toEqual(['F', 'E', 'D']);
     expect(total).toBe(210);
+  });
+});
+
+describe('lista básica y categorías propias', () => {
+  it('ofrece las básicas y, aparte, las agregadas y las viejas en uso, sin repetir', () => {
+    const { basic, own } = categoryChoices('expense', ['Terapia', 'Hogar'], [
+      { type: 'expense', category: 'Uber' },
+      { type: 'expense', category: 'Terapia' },
+      { type: 'expense', category: 'Ajuste' },
+      { type: 'income', category: 'Beca' },
+    ]);
+    expect(basic).toContain('Hogar');
+    expect(basic.at(-1)).toBe('Otros');
+    expect(own).toEqual(['Terapia', 'Uber']);
+  });
+
+  it('agrupa por palabra entera, en singular o plural', () => {
+    const group = (name: string) => getGroupedCategory(name, 'expense');
+    for (const name of ['Salidas', 'Salidas social', 'Comida/bebida social', 'Shows', 'Recreativo', 'Restaurantes', 'Bar']) expect(group(name)).toBe('Salidas');
+    for (const name of ['Uber', 'Nafta', 'Taxis', 'Transporte']) expect(group(name)).toBe('Transporte');
+    for (const name of ['Barbería', 'Barrio', 'Comida', 'Hogar', 'Cuidado personal']) expect(group(name)).toBe(name);
   });
 });

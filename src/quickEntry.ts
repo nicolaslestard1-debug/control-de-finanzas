@@ -19,21 +19,33 @@ export function normalize(text: string): string {
     .trim();
 }
 
-const KEYWORDS: Array<{ category: string; words: string[] }> = [
-  { category: 'Uber', words: ['uber'] },
-  { category: 'Transporte', words: ['cabify', 'didi', 'taxi', 'remis', 'nafta', 'combustible', 'sube', 'colectivo', 'bondi', 'subte', 'tren', 'peaje', 'estacionamiento', 'cochera'] },
-  { category: 'Comida', words: ['cafe', 'cortado', 'medialuna', 'almuerzo', 'cena', 'desayuno', 'merienda', 'super', 'supermercado', 'chino', 'verduleria', 'carniceria', 'panaderia', 'empanada', 'pizza', 'sushi', 'hamburguesa', 'rappi', 'pedidosya', 'delivery', 'kiosco', 'helado', 'comida', 'mercado'] },
+// words: alcanza con que una palabra empiece así ("super" → "supermercado"). exact: la palabra entera ("bar", no "barbería").
+const KEYWORDS: Array<{ category: string; words: string[]; exact?: string[] }> = [
+  { category: 'Uber', words: ['uber'] }, // solo a quien ya usa esa categoría
+  { category: 'Transporte', words: ['uber', 'cabify', 'didi', 'taxi', 'remis', 'nafta', 'combustible', 'sube', 'colectivo', 'bondi', 'subte', 'tren', 'peaje', 'estacionamiento', 'cochera'] },
+  { category: 'Comida', words: ['cafe', 'cortado', 'medialuna', 'almuerzo', 'cena', 'desayuno', 'merienda', 'super', 'supermercado', 'chino', 'verduleria', 'carniceria', 'panaderia', 'empanada', 'pizza', 'sushi', 'hamburguesa', 'rappi', 'pedidosya', 'delivery', 'kiosco', 'kiosko', 'helado', 'comida', 'mercado'] },
   { category: 'Ropa', words: ['ropa', 'remera', 'zapatilla', 'pantalon', 'campera', 'buzo', 'jean', 'zapato', 'camisa', 'vestido'] },
   { category: 'Impuestos', words: ['impuesto', 'abl', 'monotributo', 'afip', 'arca', 'arba', 'agip', 'patente', 'iibb'] },
-  { category: 'Shows', words: ['show', 'recital', 'entrada', 'teatro', 'cine', 'concierto'] },
-  { category: 'Recreativo', words: ['bar', 'birra', 'cerveza', 'boliche', 'salida', 'juego', 'netflix', 'spotify'] },
+  { category: 'Suscripciones', words: ['netflix', 'spotify', 'disney', 'hbo', 'icloud', 'suscripcion', 'streaming'] },
+  { category: 'Salidas', words: ['show', 'recital', 'entrada', 'teatro', 'cine', 'concierto', 'birra', 'cerveza', 'boliche', 'salida', 'restaurant'], exact: ['bar', 'bares'] },
+  { category: 'Hogar', words: ['alquiler', 'expensa', 'mueble', 'electrodomestico', 'ferreteria'] },
+  { category: 'Servicios', words: ['internet', 'wifi', 'celular', 'edenor', 'edesur', 'metrogas', 'aysa'], exact: ['luz', 'gas'] },
+  { category: 'Salud', words: ['farmacia', 'medico', 'medicamento', 'remedio', 'dentista', 'terapia', 'psicolog', 'prepaga'] },
+  { category: 'Deporte', words: ['gimnasio', 'futbol', 'padel', 'tenis', 'natacion'], exact: ['gym'] },
+  { category: 'Cuidado personal', words: ['peluqueria', 'barberia', 'manicura', 'perfume', 'maquillaje'] },
+  { category: 'Regalos', words: ['regalo'] },
+  { category: 'Viajes', words: ['vuelo', 'hotel', 'hostel', 'pasaje', 'vacaciones', 'airbnb'] },
+  { category: 'Educación', words: ['curso', 'libro', 'facultad', 'universidad', 'colegio', 'apunte'] },
   { category: 'Devolución/Promoción', words: ['reintegro', 'devolucion', 'promocion', 'reembolso', 'cashback'] },
   { category: 'Transferencias', words: ['transferencia', 'transferi'] },
   { category: 'Sueldo', words: ['sueldo', 'salario', 'aguinaldo'] },
+  { category: 'Trabajos extra', words: ['freelance', 'changa', 'honorario'] },
+  { category: 'Intereses', words: ['interes', 'rendimiento'] },
   { category: 'Ventas', words: ['venta', 'vendi'] },
   { category: 'Plazo Fijo', words: ['plazo fijo'] },
   { category: 'FCI', words: ['fci', 'fondo comun'] },
   { category: 'Dólares', words: ['dolar', 'dolares', 'usd'] },
+  { category: 'Acciones', words: ['accion', 'cedear'] },
 ];
 
 const INCOME_HINTS = ['cobre', 'me pagaron', 'me transfirieron', 'ingreso', 'sueldo', 'salario', 'aguinaldo', 'vendi', 'venta'];
@@ -108,9 +120,9 @@ export function guessCategory(
   });
   if (byName) return byName;
 
-  for (const { category, words: keywords } of KEYWORDS) {
+  for (const { category, words: keywords, exact = [] } of KEYWORDS) {
     if (!options.includes(category)) continue;
-    if (keywords.some((keyword) => (keyword.includes(' ') ? normalized.includes(keyword) : words.some((word) => word.startsWith(keyword))))) {
+    if (exact.some((keyword) => words.includes(keyword)) || keywords.some((keyword) => (keyword.includes(' ') ? normalized.includes(keyword) : words.some((word) => word.startsWith(keyword))))) {
       return category;
     }
   }

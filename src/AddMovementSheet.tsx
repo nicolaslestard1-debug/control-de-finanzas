@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react';
 import { Calendar, Edit2, Plus, RefreshCw, Tag, X, AlignLeft, DollarSign } from 'lucide-react';
-import { DEFAULT_CATEGORIES, sortCategories, type TransactionType } from './categories';
+import { DEFAULT_CATEGORIES, type CategoryChoices, type TransactionType } from './categories';
 import { dayFromIsoDate } from './recurring';
 
 type Rate = 'blue' | 'mep' | 'custom';
@@ -13,7 +13,7 @@ export function AddMovementSheet({
   category, setCategory,
   isCustomCategory, setIsCustomCategory,
   customCategoryName, setCustomCategoryName,
-  customCategories,
+  choices,
   description, setDescription,
   date, setDate,
   currency, setCurrency,
@@ -35,7 +35,7 @@ export function AddMovementSheet({
   category: string; setCategory: (value: string) => void;
   isCustomCategory: boolean; setIsCustomCategory: (value: boolean) => void;
   customCategoryName: string; setCustomCategoryName: (value: string) => void;
-  customCategories: Record<TransactionType, string[]>;
+  choices: CategoryChoices;
   description: string; setDescription: (value: string) => void;
   date: string; setDate: (value: string) => void;
   currency: 'ARS' | 'USD'; setCurrency: (value: 'ARS' | 'USD') => void;
@@ -281,11 +281,14 @@ export function AddMovementSheet({
                     }}
                     className="block w-full pl-10 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-100 transition-all outline-none appearance-none"
                   >
-                    {sortCategories([...DEFAULT_CATEGORIES[type], ...(customCategories[type] || [])]).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
+                    <optgroup label="Básicas">
+                      {choices.basic.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+                    </optgroup>
+                    {choices.own.length > 0 && (
+                      <optgroup label="Tus categorías">
+                        {choices.own.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+                      </optgroup>
+                    )}
                     <option value="custom_new" className="font-semibold text-zinc-900 dark:text-zinc-100">
                       + Agregar personalizada...
                     </option>

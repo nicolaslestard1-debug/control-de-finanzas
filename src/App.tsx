@@ -46,7 +46,7 @@ import { useRecurringRules } from './useRecurringRules';
 import { automaticDuplicateIds, dayFromIsoDate, installmentTag, monthFromIsoDate } from './recurring';
 
 import { PeriodFilter } from './PeriodFilter';
-import { DEFAULT_CATEGORIES, sortCategories, type Transaction, type TransactionType } from './categories';
+import { DEFAULT_CATEGORIES, categoryChoices, sortCategories, type Transaction, type TransactionType } from './categories';
 
 const ShareSummaryDialog = lazy(() => import('./ShareSummaryDialog'));
 // Parts of the app that are only needed in one tab: downloaded when first used (and ahead of time when idle).
@@ -562,9 +562,7 @@ export default function App() {
     setDescription(t.description);
     setDate(t.date);
     
-    const isDefault = DEFAULT_CATEGORIES[t.type].includes(t.category);
-    const isExistingCustom = customCategories[t.type]?.includes(t.category);
-    if (!isDefault && !isExistingCustom) {
+    if (!recurringCategoryOptions(t.type).includes(t.category)) {
       setIsCustomCategory(true);
       setCustomCategoryName(t.category);
     } else {
@@ -618,9 +616,10 @@ export default function App() {
     return Number.isInteger(value) && value >= 2 && value <= 120 ? value : null;
   })();
 
+  const choicesFor = (forType: TransactionType) => categoryChoices(forType, customCategories[forType], [...transactions, ...recurringRules]);
   const recurringCategoryOptions = (ruleType: string) => {
-    const key = ruleType as TransactionType;
-    return sortCategories([...(DEFAULT_CATEGORIES[key] || []), ...(customCategories[key] || [])]);
+    const { basic, own } = choicesFor(ruleType as TransactionType);
+    return sortCategories([...basic, ...own]);
   };
 
   const saveGoals = async (next: Goals): Promise<boolean> => {
@@ -1185,7 +1184,7 @@ export default function App() {
           category={category} setCategory={setCategory}
           isCustomCategory={isCustomCategory} setIsCustomCategory={setIsCustomCategory}
           customCategoryName={customCategoryName} setCustomCategoryName={setCustomCategoryName}
-          customCategories={customCategories}
+          choices={choicesFor(type)}
           description={description} setDescription={setDescription}
           date={date} setDate={setDate}
           currency={currency} setCurrency={setCurrency}

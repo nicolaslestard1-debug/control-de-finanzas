@@ -29,6 +29,11 @@ describe('budgets', () => {
     expect(cleanLimits('nope')).toEqual({});
   });
 
+  it('un límite guardado como "Social" sigue valiendo como "Salidas"', () => {
+    expect(cleanLimits({ Social: 5000, Ropa: 10 })).toEqual({ Salidas: 5000, Ropa: 10 });
+    expect(cleanLimits({ Social: 5000, Salidas: 700 })).toEqual({ Salidas: 700 });
+  });
+
   it('turns yellow from 80% and red only above the limit', () => {
     expect(budgetLevel(79, 100)).toBe('ok');
     expect(budgetLevel(80, 100)).toBe('warning');
@@ -65,7 +70,7 @@ describe('budgets', () => {
   it('offers grouped categories plus the ones already budgeted', () => {
     expect(budgetCategoryOptions(['Comida', 'Uber', 'Transporte', 'Shows', 'Otros'], { Viejo: 100 })).toEqual([
       'Comida',
-      'Social',
+      'Salidas',
       'Transporte',
       'Viejo',
       'Otros',

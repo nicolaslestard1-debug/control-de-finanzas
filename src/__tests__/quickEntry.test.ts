@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseQuickEntry, type QuickType } from '../quickEntry';
+import { DEFAULT_CATEGORIES } from '../categories';
+import { guessCategory, parseQuickEntry, type QuickType } from '../quickEntry';
 
 const categories = (_type: QuickType) => ['Comida', 'Transporte', 'Otros'];
 
@@ -49,5 +50,18 @@ describe('quick entry', () => {
   it('keeps entries separated by a comma apart', () => {
     const { items } = parseQuickEntry('café 2800, uber 3200', categories);
     expect(items.map((item) => item.amount)).toEqual([2800, 3200]);
+  });
+});
+
+describe('adivina la categoría con la lista básica', () => {
+  const guess = (text: string, options = DEFAULT_CATEGORIES.expense) => guessCategory(text, 'expense', options, []);
+  it.each([
+    ['Uber a la ofi', 'Transporte'], ['Netflix', 'Suscripciones'], ['Alquiler', 'Hogar'], ['Luz', 'Servicios'], ['Gas', 'Servicios'],
+    ['Gaseosas', 'Otros'], ['Farmacia', 'Salud'], ['Gimnasio', 'Deporte'], ['Peluquería', 'Cuidado personal'], ['Barbería', 'Cuidado personal'],
+    ['Bar con amigos', 'Salidas'], ['Regalo mamá', 'Regalos'], ['Kiosko', 'Comida'], ['Vuelo', 'Viajes'], ['Libro', 'Educación'],
+  ])('%s → %s', (text, category) => expect(guess(text)).toBe(category));
+
+  it('respeta la categoría propia de quien todavía la usa', () => {
+    expect(guess('Uber a la ofi', [...DEFAULT_CATEGORIES.expense, 'Uber'])).toBe('Uber');
   });
 });

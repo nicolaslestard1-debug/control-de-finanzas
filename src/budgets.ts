@@ -26,6 +26,11 @@ export function cleanLimits(raw: unknown): BudgetLimits {
       out[name] = Math.round(amount * 100) / 100;
     }
   }
+  // El grupo "Social" ahora se llama "Salidas": un límite guardado antes sigue valiendo.
+  if ('Social' in out) {
+    out.Salidas ??= out.Social;
+    delete out.Social;
+  }
   return out;
 }
 
