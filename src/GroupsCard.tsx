@@ -321,7 +321,7 @@ function GroupDetail({
   const [splitAmong, setSplitAmong] = useState<string[]>(memberIds);
   const [date, setDate] = useState(localIsoDate());
   const [addToMine, setAddToMine] = useState(false);
-  const [category, setCategory] = useState(expenseCategories.includes('Social') ? 'Social' : expenseCategories[0] ?? 'Otros');
+  const [category, setCategory] = useState(expenseCategories.includes('Salidas') ? 'Salidas' : expenseCategories[0] ?? 'Otros');
   const [newMember, setNewMember] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);

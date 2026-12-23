@@ -14,11 +14,16 @@ export interface Transaction {
   createdAt?: any;
 }
 
+// Lista básica, pensada para cualquiera. Las de versiones anteriores (Uber, Shows, Recreativo...) ya no se
+// ofrecen de entrada, pero siguen apareciendo a quien las usó: ver categoryChoices.
 export const DEFAULT_CATEGORIES: Record<TransactionType, string[]> = {
-  expense: ['Comida', 'Transporte', 'Ropa', 'Impuestos', 'Uber', 'Shows', 'Recreativo', 'Transferencias', 'Otros'],
-  income: ['Sueldo', 'Transferencias', 'Ventas', 'Otros'],
+  expense: [
+    'Comida', 'Salidas', 'Transporte', 'Hogar', 'Servicios', 'Suscripciones', 'Salud', 'Deporte',
+    'Cuidado personal', 'Ropa', 'Regalos', 'Viajes', 'Educación', 'Impuestos', 'Otros',
+  ],
+  income: ['Sueldo', 'Trabajos extra', 'Ventas', 'Intereses', 'Transferencias', 'Otros'],
   refund: ['Devolución/Promoción', 'Transferencias', 'Otros'],
-  saving: ['Plazo Fijo', 'FCI', 'Dólares', 'Efectivo', 'Otros'],
+  saving: ['Plazo Fijo', 'FCI', 'Dólares', 'Acciones', 'Efectivo', 'Otros'],
 };
 
 // "Otros" is the catch-all, so it stays at the bottom instead of mid-list.
@@ -27,6 +32,28 @@ export const sortCategories = (categories: string[]) =>
     if (a === 'Otros' || b === 'Otros') return a === 'Otros' ? (b === 'Otros' ? 0 : 1) : -1;
     return a.localeCompare(b, 'es', { sensitivity: 'base' });
   });
+
+// Para comparar nombres: sin mayúsculas, tildes ni signos.
+const plain = (text: string) =>
+  text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Palabras enteras, también en plural: "Bar" es una salida, "Barbería" no.
+const anyWord = (words: string[]) => new RegExp(`\\b(?:${words.join('|')})(?:s|es)?\\b`);
+const GOING_OUT = anyWord(['social', 'show', 'recreativo', 'salida', 'cine', 'teatro', 'restaurante', 'bar']);
+const TRANSPORT = anyWord(['transporte', 'uber', 'nafta', 'combustible', 'taxi', 'cabify', 'estacionamiento']);
+
+export type CategoryChoices = { basic: string[]; own: string[] };
+
+// Lo que se ofrece al elegir: las básicas, y aparte las propias (las que agregó la persona y cualquiera
+// que ya tenga en uso, así ninguna categoría vieja desaparece). Los ajustes no se eligen a mano.
+export function categoryChoices(type: TransactionType, custom: string[], used: { type: string; category: string }[]): CategoryChoices {
+  const basic = DEFAULT_CATEGORIES[type] ?? [];
+  const names = [...(custom ?? []), ...used.filter((row) => row.type === type).map((row) => row.category)];
+  return {
+    basic: sortCategories(basic),
+    own: sortCategories(names.filter((name) => name && name !== 'Ajuste' && !basic.includes(name))),
+  };
+}
 
 export const getGroupedCategory = (category: string, type: TransactionType, description?: string) => {
   if (type === 'saving') {
@@ -44,13 +71,9 @@ export const getGroupedCategory = (category: string, type: TransactionType, desc
     return category;
   }
   
-  const social = ['Social', 'Shows', 'Recreativo', 'Salidas', 'Cine', 'Teatro', 'Restaurante', 'Bar'];
-  const transporte = ['Transporte', 'Uber', 'Nafta', 'Combustible', 'Taxi', 'Cabify', 'Estacionamiento'];
-  
-  const catLower = category.toLowerCase();
-  if (social.some(s => catLower.includes(s.toLowerCase()))) return 'Social';
-  if (transporte.some(t => catLower.includes(t.toLowerCase()))) return 'Transporte';
-  
+  if (GOING_OUT.test(plain(category))) return 'Salidas';
+  if (TRANSPORT.test(plain(category))) return 'Transporte';
+
   return category;
 };
 
