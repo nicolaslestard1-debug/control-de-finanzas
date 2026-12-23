@@ -15,6 +15,9 @@ import { HomeTab } from './HomeTab';
 import GoalsCard from './GoalsCard';
 import { cleanGoals, savingCategories, type Goals } from './goals';
 import { useGoals } from './useGoals';
+import { CategoriesDialog } from './CategoriesDialog';
+import { useCategoryEditor } from './useCategoryEditor';
+import { useHiddenCategories } from './useHiddenCategories';
 import { downloadCsv, exportExcel } from './exportFiles';
 import { useExchangeRates } from './useExchangeRates';
 import { signedUsd, usdOf, type Withdrawal } from './savings';
@@ -46,7 +49,7 @@ import { useRecurringRules } from './useRecurringRules';
 import { automaticDuplicateIds, dayFromIsoDate, installmentTag, monthFromIsoDate } from './recurring';
 
 import { PeriodFilter } from './PeriodFilter';
-import { DEFAULT_CATEGORIES, categoryChoices, sortCategories, type Transaction, type TransactionType } from './categories';
+import { DEFAULT_CATEGORIES, categoryChoices, firstCategory, sameName, sortCategories, type Transaction, type TransactionType } from './categories';
 
 const ShareSummaryDialog = lazy(() => import('./ShareSummaryDialog'));
 // Parts of the app that are only needed in one tab: downloaded when first used (and ahead of time when idle).
@@ -298,6 +301,8 @@ export default function App() {
   const { showWelcome, openWelcome, closeWelcome, pendingJoin, finishJoin } = useWelcome(user, txReady && transactions.length === 0);
 
   const goals = useGoals(user, isAuthReady);
+  const hiddenCategories = useHiddenCategories(user, isAuthReady);
+  const [categoriesFor, setCategoriesFor] = useState<TransactionType | null>(null); // "Mis categorías" abierta en ese tipo
   // Corte de mes guardado en la cuenta. Solo actualiza si cambió, para no mover el período elegido.
   const applyLoadedCutoff = (next: Cutoff) => {
     setCutoff((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -450,7 +455,7 @@ export default function App() {
     setType(next);
     setIsCustomCategory(false);
     setCustomCategoryName('');
-    setCategory(DEFAULT_CATEGORIES[next][0]);
+    setCategory(firstCategory(next, choicesFor(next)));
   };
 
   const handleLogin = async () => {
@@ -562,14 +567,9 @@ export default function App() {
     setDescription(t.description);
     setDate(t.date);
     
-    if (!recurringCategoryOptions(t.type).includes(t.category)) {
-      setIsCustomCategory(true);
-      setCustomCategoryName(t.category);
-    } else {
-      setIsCustomCategory(false);
-      setCustomCategoryName('');
-      setCategory(t.category);
-    }
+    setIsCustomCategory(false);
+    setCustomCategoryName('');
+    setCategory(t.category);
 
     setIsAddOpen(true);
   };
@@ -589,6 +589,8 @@ export default function App() {
       setAmount('');
       setDescription('');
     }
+    // La última usada pudo quedar oculta o ya no existir.
+    if (!recurringCategoryOptions(type).includes(category)) setCategory(firstCategory(type, choicesFor(type)));
     setIsAddOpen(true);
   };
 
@@ -600,7 +602,7 @@ export default function App() {
   useEffect(() => {
     if (!isAddOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeAddSheet();
+      if (event.key === 'Escape' && !categoriesFor) closeAddSheet();
     };
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -616,11 +618,22 @@ export default function App() {
     return Number.isInteger(value) && value >= 2 && value <= 120 ? value : null;
   })();
 
-  const choicesFor = (forType: TransactionType) => categoryChoices(forType, customCategories[forType], [...transactions, ...recurringRules]);
+  const choicesFor = (forType: TransactionType) => categoryChoices(forType, customCategories[forType], [...transactions, ...recurringRules], hiddenCategories[forType]);
   const recurringCategoryOptions = (ruleType: string) => {
     const { basic, own } = choicesFor(ruleType as TransactionType);
     return sortCategories([...basic, ...own]);
   };
+
+  const categoryState = { transactions, recurring: recurringRules, custom: customCategories, hidden: hiddenCategories, budgets: budgetLimits, goals };
+  const categoryEditor = useCategoryEditor({
+    user,
+    state: categoryState,
+    showToast,
+    onChanged: (change) => {
+      if (change.type === type) setCategory((current) => (current === change.from ? change.to : current));
+      setCategoryFilter(null);
+    },
+  });
 
   const saveGoals = async (next: Goals): Promise<boolean> => {
     if (!user) return false;
@@ -683,7 +696,10 @@ export default function App() {
     e.preventDefault();
     if (!user || !amount || isNaN(Number(amount)) || Number(amount) <= 0) return;
 
-    const finalCategory = isCustomCategory ? customCategoryName.trim() : category;
+    // Si escribió una que ya existe ("comida"), se usa esa y no queda repetida.
+    const typed = customCategoryName.trim();
+    const known = [...DEFAULT_CATEGORIES[type], ...customCategories[type], ...recurringCategoryOptions(type)];
+    const finalCategory = isCustomCategory ? known.find((name) => sameName(name, typed)) ?? typed : category;
     if (!finalCategory) return;
 
     let finalAmount = Number(amount);
@@ -933,7 +949,7 @@ export default function App() {
   const exportToCSV = () => downloadCsv(filteredTransactions);
 
   const { reminder, snoozeReminder, exportBackup, loadRestoreCurrent, restoreBackup } = useBackup({
-    user, transactions, recurringRules, customCategories, budgetLimits, goals, cutoff, dismissedSuggestions,
+    user, transactions, recurringRules, customCategories, hiddenCategories, budgetLimits, goals, cutoff, dismissedSuggestions,
     persistSet, persistDelete, showToast,
   });
 
@@ -1096,6 +1112,7 @@ export default function App() {
             toggleAllTransactionsSelection={toggleAllTransactionsSelection}
             handleDeleteSelected={handleDeleteSelected}
             renderTransactionRow={renderTransactionRow}
+            openCategories={() => setCategoriesFor(expandedBox && expandedBox !== 'balance' ? expandedBox : 'expense')}
           />
         )}
 
@@ -1201,6 +1218,17 @@ export default function App() {
           formatCurrency={formatCurrency}
           handleSubmit={handleSubmit}
           closeAddSheet={closeAddSheet}
+          openCategories={() => setCategoriesFor(type)}
+        />
+      )}
+
+      {categoriesFor && (
+        <CategoriesDialog
+          initialType={categoriesFor}
+          state={categoryState}
+          blocked={!isOnline ? 'Sin conexión: podés mirar tus categorías, pero para cambiarlas necesitás internet.' : !txReady ? 'Cargando tus datos…' : null}
+          editor={categoryEditor}
+          onClose={() => setCategoriesFor(null)}
         />
       )}
       
